@@ -1199,6 +1199,16 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
         toast(if (rest.size < 2) "폴더에서 뺐어요 (버튼이 하나만 남아 폴더가 풀렸어요)" else "폴더에서 뺐어요")
     }
 
+    /** 버튼을 폴더 위에 놓으면 그 폴더에 넣는다 (다른 폴더에 있던 거면 그 폴더에서는 빠짐) */
+    private fun putIntoFolder(b: Bubble, folderId: Int) {
+        val key = b.key ?: return
+        for (f in prefs.getFolders()) {
+            if (f.id != folderId && key in f.members) prefs.setFolderMembers(f.id, f.members.filter { it != key })
+        }
+        prefs.addToFolder(folderId, listOf(key)) // 저장되면 다시 그려지며 폴더 안으로 들어간다
+        toast("폴더에 넣었어요")
+    }
+
     /** 폴더를 두 번 누르면: 이 폴더에 넣을 앱 스티커를 고르는 창을 띄운다. */
     private fun onFolderDoubleTap(id: Int) {
         val intent = Intent(this, FolderPickerActivity::class.java)
@@ -2582,6 +2592,31 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
         /** 펼친 폴더의 버튼을 화면 가운데 쪽으로 충분히 끌었는지 (놓으면 폴더에서 빠짐) */
         private var pullOut = false
 
+        /** 끌고 있는 버튼이 겹쳐 있는 폴더 (놓으면 그 폴더에 들어감) */
+        private var dropFolder: Bubble? = null
+
+        /** 끌고 있는 버튼의 가운데가 폴더 버튼 위(가운데끼리 크기의 60% 안)에 있으면 그 폴더 */
+        private fun folderUnder(): Bubble? {
+            if (bubble.isFolder || bubble.inFolder >= 0 || bubble.key == null) return null
+            val bx = bubble.lp.x + bubble.lp.width / 2
+            val by = bubble.lp.y + bubble.lp.height / 2
+            return bubbles.firstOrNull { f ->
+                f.isFolder && f !== bubble &&
+                    abs(f.lp.x + f.lp.width / 2 - bx) < f.lp.width * 0.6f &&
+                    abs(f.lp.y + f.lp.height / 2 - by) < f.lp.height * 0.6f
+            }
+        }
+
+        private fun setDropFolder(f: Bubble?) {
+            if (f === dropFolder) return
+            dropFolder?.frame?.animate()?.scaleX(1f)?.scaleY(1f)?.setDuration(100)?.start()
+            dropFolder = f
+            if (f != null) {
+                f.frame.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                f.frame.animate().scaleX(1.25f).scaleY(1.25f).setDuration(100).start() // 놓으면 들어간다는 표시
+            }
+        }
+
         /** 폴더 버튼과 가로로 화면 폭 30% 넘게 떨어지면 '빼기' */
         private fun isPulledOut(): Boolean {
             val fb = bubbles.firstOrNull { it.folderId == bubble.inFolder } ?: return false
@@ -2635,6 +2670,7 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
                     dragging = false
                     longPressFired = false
                     pullOut = false
+                    dropFolder = null
                     v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(80).start()
                     // 길게 누르고 있으면 떼지 않아도 바로 적용
                     handler.postDelayed(longPressRunnable, LONG_PRESS_MS)
@@ -2650,8 +2686,10 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
                         v.alpha = 1f
                     }
                     if (dragging) {
-                        if (bubble.inFolder < 0) clampAndApply(bubble, startX + dx.roundToInt(), startY + dy.roundToInt())
-                        else {
+                        if (bubble.inFolder < 0) {
+                            clampAndApply(bubble, startX + dx.roundToInt(), startY + dy.roundToInt())
+                            setDropFolder(folderUnder()) // 폴더 위에 오면 폴더가 커짐
+                        } else {
                             // 폴더 안: 위아래로 끌면 순서 바꾸기, 화면 가운데 쪽으로 끌어내면 폴더에서 빼기
                             clampAndApply(bubble, startX + dx.roundToInt(), startY + dy.roundToInt())
                             val out = isPulledOut()
@@ -2675,7 +2713,11 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
                         }
                         dragging -> {
                             v.alpha = prefs.buttonAlpha / 100f
-                            if (bubble.inFolder >= 0 && pullOut) {
+                            val target = dropFolder
+                            if (target != null && bubble.inFolder < 0) {
+                                setDropFolder(null)
+                                putIntoFolder(bubble, target.folderId) // 폴더 위에 놓았으면 그 폴더에 넣는다
+                            } else if (bubble.inFolder >= 0 && pullOut) {
                                 takeOutOfFolder(bubble) // 화면 가운데 쪽으로 끌어냈으면 폴더에서 빼서 그 자리에 둔다
                             } else if (bubble.inFolder >= 0) {
                                 reorderFolderMember(bubble) // 폴더 안에서는 위치 대신 순서만 바꾼다
@@ -2695,6 +2737,7 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
                     }
                 }
                 MotionEvent.ACTION_CANCEL -> {
+                    setDropFolder(null)
                     handler.removeCallbacks(longPressRunnable)
                     handler.removeCallbacks(folderDissolveRunnable)
                     v.animate().scaleX(1f).scaleY(1f).setDuration(80).start()

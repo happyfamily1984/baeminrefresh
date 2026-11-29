@@ -1,6 +1,6 @@
 # 배민리프레시 — 새 세션 인수인계
 
-현재 버전: **1.40.0 (versionCode 77)** · 패키지 `com.baeminrefresh.app` · minSdk 26 / targetSdk 35 · Kotlin · View 기반(Compose 아님)
+현재 버전: **1.41.0 (versionCode 78)** · 패키지 `com.baeminrefresh.app` · minSdk 26 / targetSdk 35 · Kotlin · View 기반(Compose 아님)
 
 ## 0. 먼저 읽기 — 사용자와 일하는 방식
 
@@ -51,7 +51,7 @@
 - **스티커 앱 아이디**: 일반 `패키지` · 다른 프로필(업무) `패키지@프로필번호` · **멀티로그인 개인용 복제본 `mlp:<가상사용자번호>:<패키지>`**(1.37.0). 복제본 목록은 `content://com.happyfamily1984.multilogin.personal.clones`(열 pkg/user/title), 실행은 그 앱의 `ShortcutLaunchActivity`(extra `pkg`, `user`). 코드는 `TargetApps.isClone/cloneApps/launchClone`.
 - **버튼 키 체계(폴더용)**: `"main"`(기본 재시작) · `"rapp:<pkg>"` · `"sticker:<pkg>"` · `"capture"` · `"voice"` · `"pee"` · `"optimize"` · `"diary"` · `"idea"`(일기장 쓰기) · `"reply"`(답변 추천) · `"screenrec"`(화면 녹화) · `"volup"` · `"voldown"`(볼륨 버튼). 통화 증폭 버튼(`callBoost`)은 통화 중에만 뜨는 임시 버튼이라 폴더 불가. 새 버튼을 추가하면 `Bubble.key`, `validFolderKeys()`, `addBubbleByKey()`, `Prefs.savedPosOfKey/setSavedPosOfKey`, `savedPosOf`, `savePositionAt`, `onBubbleTapped`, `onLongPress`, `applyAppearance`, `buildAll`, 폴더 만들기 목록(`MainActivity.showFolderCreator`)을 모두 손봐야 한다.
 - **재진입 주의**: prefs 리스너(`onSharedPreferenceChanged`)는 메인 스레드에서 **동기**로 `buildAll()`을 부른다. `buildAll()` 안에서 prefs를 쓰면 중첩 재구성이 일어나므로, 정리 저장은 `peeHandler.post{}`로 미룬다(`refreshFolders` 참고).
-- **폴더**: 닫힌 폴더의 멤버는 `hiddenByFolder(key)`로 각 `addXxxBubble()` 맨 앞에서 건너뜀. 펼치면 멤버 버블을 만들고 `layoutFolder()`가 폴더 바로 아래(공간 없으면 위)에 세로로 세움. 펼친 멤버는 `inFolder>=0`이라 위치 저장 안 함, 위아래로 끌어 순서 변경(`reorderFolderMember`), **폴더와 가로로 화면 폭 30% 넘게 끌어내 놓으면 폴더에서 빠짐**(`takeOutOfFolder`, 1.40.0). 폴더 탭 0.28초 지연 후 더블탭 판정. 길게 0.6초=반응, 1.5초=폴더 풀기(`dissolveFolder`).
+- **폴더**: 닫힌 폴더의 멤버는 `hiddenByFolder(key)`로 각 `addXxxBubble()` 맨 앞에서 건너뜀. 펼치면 멤버 버블을 만들고 `layoutFolder()`가 폴더 바로 아래(공간 없으면 위)에 세로로 세움. 펼친 멤버는 `inFolder>=0`이라 위치 저장 안 함, 위아래로 끌어 순서 변경(`reorderFolderMember`), **폴더와 가로로 화면 폭 30% 넘게 끌어내 놓으면 폴더에서 빠짐**(`takeOutOfFolder`, 1.40.0). 반대로 **폴더 밖 버튼을 끌어 폴더 위(가운데끼리 크기의 60% 안)에 놓으면 그 폴더에 들어감**(`folderUnder`/`putIntoFolder`, 1.41.0; 폴더가 1.25배 커지고 진동). 폴더 탭 0.28초 지연 후 더블탭 판정. 길게 0.6초=반응, 1.5초=폴더 풀기(`dissolveFolder`).
 - **오버레이**: 접근성 연결 시 `TYPE_ACCESSIBILITY_OVERLAY`(통화 화면 위에도 보임), 아니면 `TYPE_APPLICATION_OVERLAY`. `refreshOverlayType()`.
 - **길게 누르기 규칙**: 일반 아이콘=삭제/숨김, 배민리프레시 기본 버튼=앱 열기, 물방울=워터모드 토글, 폴더=1.5초 풀기, 최적화 버튼=삭제, 일기장 📖·💡=일기장 앱 최근 페이지 열기, 통화 증폭 버튼=켜기/끄기.
 - **접근성 설정 XML**: `res/xml/*access*.xml` — `canPerformGestures`, `flagRetrieveInteractiveWindows` 켜져 있음(탭·창 목록 필요).
@@ -92,6 +92,7 @@
 - 1.38.0 실험실 **볼륨 + / − 버튼**(남색, 글자 "+"·"−"): `Bubble.volume`(+1/−1), 키 `volup`/`voldown`, 위치는 `Prefs.diaryPos("volup"/"voldown")`, 처음엔 오른쪽 벽 높이 35%에 + 위·− 아래로 붙여 배치. 탭 = `adjustSuggestedStreamVolume(ADJUST_RAISE/LOWER, USE_DEFAULT_STREAM_TYPE, FLAG_SHOW_UI)`(하드웨어 볼륨 키와 같은 동작), 길게 = 둘 다 지움(토글 끔). 폴더 안에서 눌러도 폴더를 닫지 않음(연속으로 누르게).
 - 1.39.0 **캡쳐·화면 녹화 저장 화질**(설정 "🗜 캡쳐·화면 녹화 저장 화질" 카드, `Prefs.mediaQuality` 0=고화질/1=보통/2=저용량, **기본 저용량**): 캡쳐 = 고화질 PNG 원본 / 보통 JPEG 90 원본 / 저용량 가로 ≤720 JPEG 75(`saveScreenshot`). 녹화 = 고화질 긴 쪽 1920·30fps·8Mbps·음성 128k / 보통 1280·30fps·3Mbps·64k / 저용량 960·24fps·1.2Mbps·64k, 크기는 16의 배수(`startScreenRec`).
 - 1.40.0 **폴더에서 버튼 빼기**: 펼친 폴더의 버튼을 화면 가운데 쪽(폴더 버튼과 가로 거리 ≥ 화면 폭 30%)으로 끌면 진동 + 살짝 커지고, 그때 놓으면 폴더 멤버에서 빠져 놓은 자리(벽·버튼 정렬 규칙)에 따로 남음. 덜 끌고 놓으면 예전처럼 순서만 바뀜. 폴더에 1개만 남으면 자동으로 폴더가 풀림.
+- 1.41.0 **폴더 위에 놓아 넣기**: 폴더 밖 버튼(키가 있는 것 — 통화 증폭·폴더 제외)을 끌어 폴더 버튼 위에 올리면 폴더가 커지고 진동, 놓으면 `Prefs.addToFolder`로 그 폴더에 추가(다른 폴더에 있었으면 거기서는 뺌). 위치 저장·벽 붙이기는 하지 않음.
 
 ## 4. 기기 검증 상태 (중요)
 
@@ -109,6 +110,7 @@
   11. **볼륨 버튼(1.38.0)**: 음악·통화·평소에 각각 맞는 소리가 조절되는지, 볼륨 창이 뜨는지, 위아래 붙이기·폴더.
   12. **저장 화질(1.39.0)**: 저용량 캡쳐 글씨가 읽을 만한지, 저용량 녹화 화질·용량, 16의 배수 크기로 바꾼 뒤 녹화가 잘 되는지.
   13. **폴더에서 빼기(1.40.0)**: 가운데 쪽으로 끌 때 진동·커짐, 놓으면 빠지고 그 자리에 남는지, 1개 남으면 폴더 풀림.
+  14. **폴더 위에 놓아 넣기(1.41.0)**: 폴더 위로 끌면 폴더가 커지고 진동, 놓으면 들어가는지, 닫힌/펼친 폴더 둘 다.
   7. **답변 추천(1.30.0~1.31.0)**: 스레드 답글 화면에서 상대 글만 정확히 읽히는지·접힌 답글 칸이 펼쳐져 입력되는지, 텔레그램/카톡에서 대화가 제대로 읽히는지(특히 텔레그램은 말풍선을 직접 그려서 접근성 글자가 다를 수 있음), 나/상대 구분, 입력창 교체, 답변 품질·속도, 실패 시 토스트 문구.
 
 ### 휴대폰 교체 후 다시 할 일 (2026-11 사용자 폰 교체 예정)
