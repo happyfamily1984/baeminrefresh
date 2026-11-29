@@ -1182,6 +1182,23 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
         else layoutFolder(f) // 순서가 그대로면 제자리로
     }
 
+    /**
+     * 펼친 폴더의 버튼을 폴더에서 뺀다: 놓은 자리(벽·버튼 정렬 규칙 적용)를 그 버튼 위치로 저장하고 폴더 멤버에서 지운다.
+     * 폴더에 1개만 남으면 폴더는 자동으로 풀린다(refreshFolders).
+     */
+    private fun takeOutOfFolder(b: Bubble) {
+        val key = b.key ?: return
+        val f = folders.firstOrNull { it.id == b.inFolder } ?: return
+        b.inFolder = -1
+        val (sx, sy) = computeSnap(b)
+        val (tx, ty) = resolveCollision(b, sx, sy)
+        clampAndApply(b, tx, ty)
+        savePositionAt(b, tx, ty)
+        val rest = f.members.filter { it != key }
+        prefs.setFolderMembers(f.id, rest) // 저장되면 다시 그려진다
+        toast(if (rest.size < 2) "폴더에서 뺐어요 (버튼이 하나만 남아 폴더가 풀렸어요)" else "폴더에서 뺐어요")
+    }
+
     /** 폴더를 두 번 누르면: 이 폴더에 넣을 앱 스티커를 고르는 창을 띄운다. */
     private fun onFolderDoubleTap(id: Int) {
         val intent = Intent(this, FolderPickerActivity::class.java)
@@ -2562,6 +2579,17 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
         private var dragging = false
         private var longPressFired = false
         private var pendingTap: Runnable? = null
+        /** 펼친 폴더의 버튼을 화면 가운데 쪽으로 충분히 끌었는지 (놓으면 폴더에서 빠짐) */
+        private var pullOut = false
+
+        /** 폴더 버튼과 가로로 화면 폭 30% 넘게 떨어지면 '빼기' */
+        private fun isPulledOut(): Boolean {
+            val fb = bubbles.firstOrNull { it.folderId == bubble.inFolder } ?: return false
+            val (w, _) = screenSize()
+            val bc = bubble.lp.x + bubble.lp.width / 2
+            val fc = fb.lp.x + fb.lp.width / 2
+            return abs(bc - fc) >= w * 0.3f
+        }
 
         /** 폴더는 한 번 누르면 펼침/닫기(잠깐 기다려 더블탭인지 확인), 두 번 누르면 앱 추가 창 */
         private fun handleFolderTap() {
@@ -2606,6 +2634,7 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
                     touchY = e.rawY
                     dragging = false
                     longPressFired = false
+                    pullOut = false
                     v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(80).start()
                     // 길게 누르고 있으면 떼지 않아도 바로 적용
                     handler.postDelayed(longPressRunnable, LONG_PRESS_MS)
@@ -2622,7 +2651,17 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
                     }
                     if (dragging) {
                         if (bubble.inFolder < 0) clampAndApply(bubble, startX + dx.roundToInt(), startY + dy.roundToInt())
-                        else clampAndApply(bubble, startX, startY + dy.roundToInt()) // 폴더 안: 위아래로만 (순서 바꾸기)
+                        else {
+                            // 폴더 안: 위아래로 끌면 순서 바꾸기, 화면 가운데 쪽으로 끌어내면 폴더에서 빼기
+                            clampAndApply(bubble, startX + dx.roundToInt(), startY + dy.roundToInt())
+                            val out = isPulledOut()
+                            if (out != pullOut) {
+                                pullOut = out
+                                if (out) v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                                // 빠질 준비가 되면 살짝 크게 (놓으면 빠진다는 표시)
+                                v.animate().scaleX(if (out) 1.15f else 0.9f).scaleY(if (out) 1.15f else 0.9f).setDuration(100).start()
+                            }
+                        }
                     }
                 }
                 MotionEvent.ACTION_UP -> {
@@ -2636,7 +2675,9 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
                         }
                         dragging -> {
                             v.alpha = prefs.buttonAlpha / 100f
-                            if (bubble.inFolder >= 0) {
+                            if (bubble.inFolder >= 0 && pullOut) {
+                                takeOutOfFolder(bubble) // 화면 가운데 쪽으로 끌어냈으면 폴더에서 빼서 그 자리에 둔다
+                            } else if (bubble.inFolder >= 0) {
                                 reorderFolderMember(bubble) // 폴더 안에서는 위치 대신 순서만 바꾼다
                             } else {
                                 val (sx, sy) = computeSnap(bubble)
