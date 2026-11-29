@@ -745,9 +745,15 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
 
         // 영상 크기: 화면 비율 그대로, 긴 쪽 최대 1920 (짝수)
         val (sw, sh) = realScreenSize()
-        val scale = minOf(1f, 1920f / maxOf(sw, sh))
-        val vw = ((sw * scale).toInt() / 2) * 2
-        val vh = ((sh * scale).toInt() / 2) * 2
+        // 저장 화질: 고화질 1920·30fps·8Mbps(1분≈60MB) / 보통 1280·30fps·3Mbps(≈22MB) / 저용량 960·24fps·1.2Mbps(≈9MB)
+        val q = prefs.mediaQuality
+        val maxSide = when (q) { Prefs.QUALITY_HIGH -> 1920f; Prefs.QUALITY_MID -> 1280f; else -> 960f }
+        val fps = if (q == Prefs.QUALITY_LOW) 24 else 30
+        val bitrate = when (q) { Prefs.QUALITY_HIGH -> 8_000_000; Prefs.QUALITY_MID -> 3_000_000; else -> 1_200_000 }
+        val scale = minOf(1f, maxSide / maxOf(sw, sh))
+        // 인코더가 잘 받도록 16의 배수로
+        val vw = (((sw * scale).toInt() / 16) * 16).coerceAtLeast(16)
+        val vh = (((sh * scale).toInt() / 16) * 16).coerceAtLeast(16)
         val dpi = resources.displayMetrics.densityDpi
 
         // 저장 위치: 갤러리 Movies/배민리프레시
@@ -774,12 +780,12 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
             rec.setVideoEncoder(android.media.MediaRecorder.VideoEncoder.H264)
             if (withMic) {
                 rec.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC)
-                rec.setAudioEncodingBitRate(128_000)
+                rec.setAudioEncodingBitRate(if (q == Prefs.QUALITY_HIGH) 128_000 else 64_000)
                 rec.setAudioSamplingRate(44_100)
             }
             rec.setVideoSize(vw, vh)
-            rec.setVideoFrameRate(30)
-            rec.setVideoEncodingBitRate(8_000_000)
+            rec.setVideoFrameRate(fps)
+            rec.setVideoEncodingBitRate(bitrate)
             rec.prepare()
         } catch (e: Exception) {
             runCatching { rec.release() }
@@ -1448,12 +1454,23 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
         return if (id > 0) resources.getDimensionPixelSize(id) else 0
     }
 
-    private fun saveScreenshot(bmp: android.graphics.Bitmap): Boolean {
-        val name = "baeminrefresh_" + System.currentTimeMillis() + ".png"
+    /**
+     * 저장 화질(Prefs.mediaQuality)에 따라:
+     *  고화질 = 원본 크기 PNG / 보통 = 원본 크기 JPEG 90 / 저용량 = 가로 최대 720px JPEG 75 (보통 100KB 안팎)
+     */
+    private fun saveScreenshot(src: android.graphics.Bitmap): Boolean {
+        val q = prefs.mediaQuality
+        val png = q == Prefs.QUALITY_HIGH
+        var bmp = src
+        if (q == Prefs.QUALITY_LOW && src.width > 720) {
+            val h = (src.height * 720f / src.width).roundToInt().coerceAtLeast(1)
+            bmp = runCatching { android.graphics.Bitmap.createScaledBitmap(src, 720, h, true) }.getOrDefault(src)
+        }
+        val name = "baeminrefresh_" + System.currentTimeMillis() + if (png) ".png" else ".jpg"
         return try {
             val values = android.content.ContentValues().apply {
                 put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
-                put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(android.provider.MediaStore.Images.Media.MIME_TYPE, if (png) "image/png" else "image/jpeg")
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     put(
                         android.provider.MediaStore.Images.Media.RELATIVE_PATH,
@@ -1466,11 +1483,14 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
                 android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
             ) ?: return false
             resolver.openOutputStream(uri)?.use { out ->
-                bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+                if (png) bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+                else bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, if (q == Prefs.QUALITY_MID) 90 else 75, out)
             } ?: return false
             true
         } catch (e: Exception) {
             false
+        } finally {
+            if (bmp !== src) bmp.recycle()
         }
     }
 

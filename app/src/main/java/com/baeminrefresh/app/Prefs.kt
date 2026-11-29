@@ -207,6 +207,13 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_REPLY_PASSWORD, "") ?: ""
         set(value) = sp.edit().putString(KEY_REPLY_PASSWORD, value).apply()
 
+    // ---------------- 캡쳐·녹화 저장 화질 ----------------
+
+    /** 0 = 고화질(원본 PNG, 녹화 1920·8Mbps), 1 = 보통, 2 = 저용량(기본) */
+    var mediaQuality: Int
+        get() = sp.getInt("media_quality", QUALITY_LOW).coerceIn(0, 2)
+        set(value) = sp.edit().putInt("media_quality", value.coerceIn(0, 2)).apply()
+
     // ---------------- 볼륨 +/− 버튼 (실험실) ----------------
 
     /** 켜면 플로팅 + / − 볼륨 버튼 두 개가 뜬다 */
@@ -489,6 +496,9 @@ class Prefs(context: Context) {
         const val KEY_KEEPALIVE_ENABLED = "lab_keepalive_enabled"
         const val KEY_SCREENREC_ENABLED = "lab_screenrec_enabled"
         const val KEY_VOLUME_ENABLED = "lab_volume_enabled"
+        const val QUALITY_HIGH = 0
+        const val QUALITY_MID = 1
+        const val QUALITY_LOW = 2
         const val KEY_REPLY_PASSWORD = "lab_reply_password"
         const val KEY_OPT_ADD = "opt_protect_add"
         const val KEY_OPT_REMOVE = "opt_protect_remove"

@@ -533,6 +533,72 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="🗜 캡쳐·화면 녹화 저장 화질"
+                        android:textColor="@color/text_main"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:lineSpacingExtra="2dp"
+                        android:text="화면 캡쳐와 화면 녹화 파일의 크기를 정해요. 저용량일수록 파일이 작고 화질은 조금 낮아져요. 새로 찍는 것부터 적용돼요."
+                        android:textColor="@color/text_sub"
+                        android:textSize="13sp" />
+
+                    <RadioGroup
+                        android:id="@+id/media_quality_group"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="vertical">
+
+                        <RadioButton
+                            android:id="@+id/media_quality_low"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="저용량 (추천) · 캡쳐 약 0.1MB · 녹화 1분 약 9MB"
+                            android:textColor="@color/text_main"
+                            android:textSize="14sp" />
+
+                        <RadioButton
+                            android:id="@+id/media_quality_mid"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="보통 · 캡쳐 약 0.4MB · 녹화 1분 약 22MB"
+                            android:textColor="@color/text_main"
+                            android:textSize="14sp" />
+
+                        <RadioButton
+                            android:id="@+id/media_quality_high"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="고화질 (예전 방식) · 캡쳐 약 2MB · 녹화 1분 약 60MB"
+                            android:textColor="@color/text_main"
+                            android:textSize="14sp" />
+                    </RadioGroup>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                app:cardBackgroundColor="@color/card"
+                app:cardCornerRadius="16dp"
+                app:cardElevation="1dp"
+                app:strokeWidth="0dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:padding="16dp">

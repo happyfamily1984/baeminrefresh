@@ -125,6 +125,7 @@ class MainActivity : AppCompatActivity() {
         setupKeepAlive()
         setupScreenRec()
         setupVolumeButtons()
+        setupMediaQuality()
 
         if (Features.PEE) {
             findViewById<View>(R.id.pee_card).visibility = View.VISIBLE
@@ -820,6 +821,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------------- 화면 녹화 (실험실) ----------------
+
+    /** 캡쳐·화면 녹화 저장 화질 (저용량 / 보통 / 고화질) */
+    private fun setupMediaQuality() {
+        val group = findViewById<android.widget.RadioGroup>(R.id.media_quality_group)
+        group.check(
+            when (prefs.mediaQuality) {
+                Prefs.QUALITY_HIGH -> R.id.media_quality_high
+                Prefs.QUALITY_MID -> R.id.media_quality_mid
+                else -> R.id.media_quality_low
+            }
+        )
+        group.setOnCheckedChangeListener { _, id ->
+            prefs.mediaQuality = when (id) {
+                R.id.media_quality_high -> Prefs.QUALITY_HIGH
+                R.id.media_quality_mid -> Prefs.QUALITY_MID
+                else -> Prefs.QUALITY_LOW
+            }
+        }
+    }
 
     private fun setupVolumeButtons() {
         val sw = findViewById<MaterialSwitch>(R.id.volume_switch)
