@@ -1209,6 +1209,19 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
         toast("폴더에 넣었어요")
     }
 
+    /** 폴더 밖 버튼을 다른 버튼 위에 놓으면: 둘을 묶어 새 폴더를 만든다 (폴더는 아래 버튼 자리에 생김) */
+    private fun makeFolderOf(under: Bubble, dropped: Bubble) {
+        val a = under.key ?: return
+        val b = dropped.key ?: return
+        if (a == b) return
+        // 혹시 다른 폴더에 들어 있던 키면 거기서는 뺀다
+        for (f in prefs.getFolders()) {
+            if (a in f.members || b in f.members) prefs.setFolderMembers(f.id, f.members.filter { it != a && it != b })
+        }
+        prefs.addFolder(listOf(a, b)) // 저장되면 다시 그려지며 두 버튼이 새 폴더로 들어간다
+        toast("새 폴더를 만들었어요")
+    }
+
     /** 폴더를 두 번 누르면: 이 폴더에 넣을 앱 스티커를 고르는 창을 띄운다. */
     private fun onFolderDoubleTap(id: Int) {
         val intent = Intent(this, FolderPickerActivity::class.java)
@@ -2595,16 +2608,21 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
         /** 끌고 있는 버튼이 겹쳐 있는 폴더 (놓으면 그 폴더에 들어감) */
         private var dropFolder: Bubble? = null
 
-        /** 끌고 있는 버튼의 가운데가 폴더 버튼 위(가운데끼리 크기의 60% 안)에 있으면 그 폴더 */
+        /**
+         * 끌고 있는 버튼의 가운데가 폴더 버튼 위, 또는 폴더 밖의 다른 버튼 위(가운데끼리 크기의 60% 안)에 있으면 그 버튼.
+         * 폴더면 놓을 때 그 폴더에 넣고, 일반 버튼이면 둘을 묶어 새 폴더를 만든다. (폴더 위를 먼저 찾는다)
+         */
         private fun folderUnder(): Bubble? {
             if (bubble.isFolder || bubble.inFolder >= 0 || bubble.key == null) return null
             val bx = bubble.lp.x + bubble.lp.width / 2
             val by = bubble.lp.y + bubble.lp.height / 2
-            return bubbles.firstOrNull { f ->
-                f.isFolder && f !== bubble &&
+            val over = bubbles.filter { f ->
+                f !== bubble &&
                     abs(f.lp.x + f.lp.width / 2 - bx) < f.lp.width * 0.6f &&
                     abs(f.lp.y + f.lp.height / 2 - by) < f.lp.height * 0.6f
             }
+            return over.firstOrNull { it.isFolder }
+                ?: over.firstOrNull { it.inFolder < 0 && it.key != null && it.key != bubble.key }
         }
 
         private fun setDropFolder(f: Bubble?) {
@@ -2716,7 +2734,8 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
                             val target = dropFolder
                             if (target != null && bubble.inFolder < 0) {
                                 setDropFolder(null)
-                                putIntoFolder(bubble, target.folderId) // 폴더 위에 놓았으면 그 폴더에 넣는다
+                                if (target.isFolder) putIntoFolder(bubble, target.folderId) // 폴더 위에 놓았으면 그 폴더에 넣는다
+                                else makeFolderOf(target, bubble) // 다른 버튼 위에 놓았으면 둘을 묶어 새 폴더
                             } else if (bubble.inFolder >= 0 && pullOut) {
                                 takeOutOfFolder(bubble) // 화면 가운데 쪽으로 끌어냈으면 폴더에서 빼서 그 자리에 둔다
                             } else if (bubble.inFolder >= 0) {
@@ -2979,7 +2998,7 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
 
     private fun launchApp(pkg: String) {
         if (TargetApps.isClone(pkg)) { // 멀티로그인 개인용 복제본
-            if (!TargetApps.launch(this, pkg)) toast("복제본을 실행할 수 없어요 (멀티로그인 개인용이 설치돼 있는지 확인해 주세요)")
+            launchClone(pkg)
             return
         }
         if (TargetApps.isOtherProfile(pkg)) { // 멀티 프로필(업무) 앱
@@ -2998,6 +3017,34 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
             toast("앱을 실행하지 못했어요")
         }
     }
+
+    /**
+     * 복제본 실행. 멀티로그인 앱이 처음 깨어날 때는 첫 실행 요청이 묻혀서 두 번 눌러야 열리던 문제가 있어,
+     * 잠시 뒤에도 화면이 누르기 전 앱(또는 멀티로그인 앱) 그대로면 한 번 더 실행을 요청한다 (최대 2번 더).
+     * 접근성이 꺼져 있어 화면을 모르면 1.2초 뒤 한 번만 더 요청한다.
+     */
+    private fun launchClone(id: String) {
+        if (!TargetApps.launch(this, id)) {
+            toast("복제본을 실행할 수 없어요 (멀티로그인 개인용이 설치돼 있는지 확인해 주세요)")
+            return
+        }
+        val svc = RestartAccessibilityService.instance
+        val before = svc?.currentForegroundPackage()
+        val seq = ++cloneLaunchSeq
+        val delays = if (before == null) longArrayOf(1200L) else longArrayOf(1200L, 2800L)
+        for (d in delays) {
+            peeHandler.postDelayed({
+                if (seq != cloneLaunchSeq) return@postDelayed // 그 사이에 다른 복제본을 눌렀음
+                if (before != null) {
+                    val now = RestartAccessibilityService.instance?.currentForegroundPackage()
+                    // 화면이 다른 앱으로 바뀌었으면 열린 것. 멀티로그인 앱 자체(실행 중계 화면)면 아직 모르니 한 번 더.
+                    if (now != before && now != TargetApps.MLP_PKG) { cloneLaunchSeq++; return@postDelayed }
+                }
+                TargetApps.launch(this, id)
+            }, d)
+        }
+    }
+    private var cloneLaunchSeq = 0
 
     // ---------------- 재시작 ----------------
 
