@@ -26,6 +26,8 @@ object TargetApps {
     private const val MLP_AUTH = "$MLP_PKG.clones"
     private const val MLP_LAUNCH = "$MLP_PKG.ShortcutLaunchActivity"
     private val cloneTitles = HashMap<String, String>()
+    // 복제본에 지정한 커스텀 아이콘(PNG 바이트). 키가 있으면 조회 완료, 값이 null 이면 커스텀 없음(원본 아이콘 사용).
+    private val cloneIcons = HashMap<String, ByteArray?>()
 
     fun isClone(id: String): Boolean = id.startsWith("mlp:")
     private fun cloneUser(id: String): Int? = id.removePrefix("mlp:").substringBefore(':').toIntOrNull()
@@ -37,10 +39,13 @@ object TargetApps {
         runCatching {
             ctx.contentResolver.query(android.net.Uri.parse("content://$MLP_AUTH"), null, null, null, null)?.use { c ->
                 val iPkg = c.getColumnIndex("pkg"); val iUser = c.getColumnIndex("user"); val iTitle = c.getColumnIndex("title")
+                val iIcon = c.getColumnIndex("icon_png")   // 멀티로그인 구버전엔 없을 수 있음(-1)
                 while (c.moveToNext()) {
                     val id = "mlp:${c.getInt(iUser)}:${c.getString(iPkg)}"
                     val title = c.getString(iTitle)
                     synchronized(cloneTitles) { cloneTitles[id] = title }
+                    val iconBytes = if (iIcon >= 0) runCatching { c.getBlob(iIcon) }.getOrNull() else null
+                    synchronized(cloneIcons) { cloneIcons[id] = iconBytes }
                     out += AppEntry("$title 🔗", id)
                 }
             }
@@ -86,6 +91,15 @@ object TargetApps {
         return android.graphics.drawable.BitmapDrawable(ctx.resources, bmp)
     }
 
+    /** 멀티로그인에서 복제본에 지정한 커스텀 아이콘(없으면 null). 목록을 아직 안 읽었으면 한 번 읽어 채운다. */
+    private fun cloneCustomIcon(ctx: Context, id: String): Drawable? {
+        val loaded = synchronized(cloneIcons) { cloneIcons.containsKey(id) }
+        if (!loaded) cloneApps(ctx)
+        val bytes = synchronized(cloneIcons) { cloneIcons[id] } ?: return null
+        val bmp = runCatching { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull() ?: return null
+        return android.graphics.drawable.BitmapDrawable(ctx.resources, bmp)
+    }
+
     private fun launchClone(ctx: Context, id: String): Boolean {
         val user = cloneUser(id) ?: return false
         val intent = Intent(Intent.ACTION_VIEW).setClassName(MLP_PKG, MLP_LAUNCH)
@@ -127,7 +141,10 @@ object TargetApps {
     /** 앱 아이콘 (다른 프로필 앱은 💼 표시가 붙은 아이콘). 없으면 null */
     fun iconOf(ctx: Context, id: String): Drawable? {
         if (isClone(id)) {
-            val base = runCatching { ctx.packageManager.getApplicationIcon(clonePkg(id)) }.getOrNull() ?: return null
+            // 사용자가 복제본에 따로 지정한 이미지가 있으면 그걸, 없으면 원본 앱 아이콘을 쓴다.
+            val base = cloneCustomIcon(ctx, id)
+                ?: runCatching { ctx.packageManager.getApplicationIcon(clonePkg(id)) }.getOrNull()
+                ?: return null
             return withCloneBadge(ctx, base, cloneIndex(ctx, id))
         }
         if (!isOtherProfile(id)) return runCatching { ctx.packageManager.getApplicationIcon(id) }.getOrNull()
