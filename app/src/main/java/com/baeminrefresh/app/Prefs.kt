@@ -281,6 +281,16 @@ class Prefs(context: Context) {
         get() = sp.getStringSet(KEY_OPT_REMOVE, emptySet())?.toSet() ?: emptySet()
         set(value) = sp.edit().putStringSet(KEY_OPT_REMOVE, HashSet(value)).apply()
 
+    /** 길게 눌러도 지워지지 않게 고정한 버튼 키들 ("sticker:<pkg>", "capture" …) */
+    var lockedKeys: Set<String>
+        get() = sp.getStringSet(KEY_LOCKED_KEYS, emptySet())?.toSet() ?: emptySet()
+        set(value) = sp.edit().putStringSet(KEY_LOCKED_KEYS, HashSet(value)).apply()
+
+    /** 워터 모드에도 화면에 남길 버튼 키들 */
+    var waterKeys: Set<String>
+        get() = sp.getStringSet(KEY_WATER_KEYS, emptySet())?.toSet() ?: emptySet()
+        set(value) = sp.edit().putStringSet(KEY_WATER_KEYS, HashSet(value)).apply()
+
     var voicePosX: Int
         get() = sp.getInt(KEY_VOICE_X, -1)
         set(value) = sp.edit().putInt(KEY_VOICE_X, value).apply()
@@ -486,6 +496,8 @@ class Prefs(context: Context) {
         const val KEY_ENABLED = "floating_enabled"
         const val KEY_SIZE = "button_size_dp"
         const val KEY_FOLDERS = "folders"
+        const val KEY_LOCKED_KEYS = "locked_keys"
+        const val KEY_WATER_KEYS = "water_keys"
         const val KEY_OPT_ENABLED = "lab_opt_enabled"
         const val KEY_OPT_DEEP = "lab_opt_deep"
         const val KEY_OPT_NOTIF = "lab_opt_notif"

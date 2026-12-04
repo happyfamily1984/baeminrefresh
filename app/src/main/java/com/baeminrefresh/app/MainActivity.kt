@@ -73,6 +73,12 @@ class MainActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.add_sticker_button).setOnClickListener { showStickerPicker() }
         findViewById<MaterialButton>(R.id.add_restart_app_button).setOnClickListener { showRestartAppPicker() }
         findViewById<MaterialButton>(R.id.add_folder_button).setOnClickListener { showFolderCreator() }
+        findViewById<MaterialButton>(R.id.lock_button).setOnClickListener { showLockPicker() }
+        findViewById<MaterialButton>(R.id.water_keys_button).setOnClickListener { showWaterPicker() }
+        if (!Features.PEE) {
+            findViewById<View>(R.id.water_keys_button).visibility = View.GONE
+            findViewById<View>(R.id.water_keys_summary).visibility = View.GONE
+        }
 
         val labSwitch = findViewById<MaterialSwitch>(R.id.lab_landscape_switch)
         labSwitch.isChecked = prefs.labPauseStickersLandscape
@@ -160,6 +166,7 @@ class MainActivity : AppCompatActivity() {
         refreshReplyDebug()
         refreshKeepAlive()
         refreshCallBoostDebug()
+        updateKeyPickerSummary()
         if (prefs.targetPackage == null) {
             TargetApps.detectBaeminConnect(this)?.let { prefs.targetPackage = it.packageName }
         }
@@ -740,8 +747,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** 지금 떠 있는 버튼 중 폴더에 안 들어간 것들을 골라 폴더를 만든다. */
-    private fun showFolderCreator() {
-        val inFolder = prefs.getFolders().flatMap { it.members }.toSet()
+    /** 지금 켜져 있는 플로팅 버튼들 (키 to 이름) — 폴더 만들기·고정·워터 모드 목록에 같이 쓴다 */
+    private fun buttonItems(): List<Pair<String, String>> {
         val items = mutableListOf<Pair<String, String>>() // 키 to 이름
         if (prefs.showMainRestart) items += "main" to "배민리프레시 재시작(기본 버튼)"
         for (a in prefs.getRestartApps()) {
@@ -764,7 +771,64 @@ class MainActivity : AppCompatActivity() {
             items += DiaryLink.KIND_IDEA to "💡 아이디어 쓰기"
         }
         if (Features.PEE && prefs.peeTrackerEnabled) items += "pee" to "워터 타이머"
-        val avail = items.filter { it.first !in inFolder }
+        return items
+    }
+
+    /** 길게 눌러도 지워지지 않는 버튼 고르기 (길게 눌러 지우는 버튼만 목록에 나옴) */
+    private fun showLockPicker() {
+        val noDelete = setOf("main", "pee", DiaryLink.KIND_DIARY, DiaryLink.KIND_IDEA)
+        val items = buttonItems().filter { it.first !in noDelete }
+        showKeyPicker(
+            "🔒 길게 눌러도 안 지워질 버튼", items, prefs.lockedKeys,
+            "지울 수 있는 버튼이 없어요"
+        ) { prefs.lockedKeys = it; updateKeyPickerSummary() }
+    }
+
+    /** 워터 모드에도 보일 버튼 고르기 (물방울 버튼은 항상 보임) */
+    private fun showWaterPicker() {
+        val items = buttonItems().filter { it.first != "pee" }
+        showKeyPicker(
+            "💧 워터 모드에도 보일 버튼", items, prefs.waterKeys,
+            "고를 수 있는 버튼이 없어요"
+        ) { prefs.waterKeys = it; updateKeyPickerSummary() }
+    }
+
+    /** 체크 목록 창. 목록에 없는(지금 꺼진) 버튼의 선택은 그대로 남겨 둔다. */
+    private fun showKeyPicker(
+        title: String, items: List<Pair<String, String>>, current: Set<String>,
+        emptyMsg: String, onSave: (Set<String>) -> Unit
+    ) {
+        if (items.isEmpty()) {
+            Toast.makeText(this, emptyMsg, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val checked = BooleanArray(items.size) { items[it].first in current }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMultiChoiceItems(items.map { it.second }.toTypedArray(), checked) { _, i, c -> checked[i] = c }
+            .setPositiveButton("저장") { _, _ ->
+                val shownKeys = items.map { it.first }.toSet()
+                val sel = items.filterIndexed { i, _ -> checked[i] }.map { it.first }.toSet()
+                onSave(current.filter { it !in shownKeys }.toSet() + sel)
+                Toast.makeText(this, "저장했어요", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("취소", null)
+            .show()
+    }
+
+    private fun updateKeyPickerSummary() {
+        val names = buttonItems().toMap()
+        fun summary(keys: Set<String>): String {
+            val list = keys.mapNotNull { names[it] }
+            return if (list.isEmpty()) "없음" else list.joinToString(", ")
+        }
+        findViewById<TextView>(R.id.lock_summary)?.text = "지금 고정: " + summary(prefs.lockedKeys)
+        findViewById<TextView>(R.id.water_keys_summary)?.text = "워터 모드에도 보임: " + summary(prefs.waterKeys)
+    }
+
+    private fun showFolderCreator() {
+        val inFolder = prefs.getFolders().flatMap { it.members }.toSet()
+        val avail = buttonItems().filter { it.first !in inFolder }
         if (avail.size < 2) {
             Toast.makeText(this, "폴더에 넣을 수 있는 버튼이 2개 이상 있어야 해요", Toast.LENGTH_SHORT).show()
             return

@@ -262,6 +262,7 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
             Prefs.KEY_PEE_ENABLED, Prefs.KEY_WATER_MODE, Prefs.KEY_SHOW_MAIN_RESTART,
             Prefs.KEY_CAPTURE_ENABLED, Prefs.KEY_VOICE_ENABLED -> buildAll()
             Prefs.KEY_PEE_LAST -> updatePeeDisplay()
+            Prefs.KEY_WATER_KEYS -> if (waterOnly()) buildAll()
         }
     }
 
@@ -343,25 +344,27 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
             return
         }
         refreshFolders()
-        if (!waterOnly()) {
-            for (f in folders) addFolderBubble(f)
-            if (prefs.showMainRestart) addRestartBubble()
-            for (a in prefs.getRestartApps()) addRestartAppBubble(a)
-            for (s in prefs.getStickers()) addStickerBubble(s)
-        }
+        // 워터 모드: 물방울 + '워터 모드에도 보일 버튼'으로 고른 것만 (폴더는 숨기고, 폴더 안 버튼도 따로 나옴)
+        val water = waterOnly()
+        val wk = if (water) prefs.waterKeys else emptySet()
+        fun shown(key: String) = !water || key in wk
+        if (!water) for (f in folders) addFolderBubble(f)
+        if (prefs.showMainRestart && shown("main")) addRestartBubble()
+        for (a in prefs.getRestartApps()) if (shown("rapp:${a.packageName}")) addRestartAppBubble(a)
+        for (s in prefs.getStickers()) if (shown("sticker:${s.packageName}")) addStickerBubble(s)
         if (Features.PEE && prefs.peeTrackerEnabled) addPeeBubble()
-        if (!waterOnly() && prefs.captureButtonEnabled) addCaptureBubble()
-        if (!waterOnly() && prefs.voiceButtonEnabled) addVoiceBubble()
-        if (!waterOnly() && prefs.optimizeEnabled) addOptimizeBubble()
-        if (!waterOnly() && prefs.diaryEnabled) {
-            addDiaryBubble(DiaryLink.KIND_DIARY)
-            addDiaryBubble(DiaryLink.KIND_IDEA)
+        if (prefs.captureButtonEnabled && shown("capture")) addCaptureBubble()
+        if (prefs.voiceButtonEnabled && shown("voice")) addVoiceBubble()
+        if (prefs.optimizeEnabled && shown("optimize")) addOptimizeBubble()
+        if (prefs.diaryEnabled) {
+            if (shown(DiaryLink.KIND_DIARY)) addDiaryBubble(DiaryLink.KIND_DIARY)
+            if (shown(DiaryLink.KIND_IDEA)) addDiaryBubble(DiaryLink.KIND_IDEA)
         }
-        if (!waterOnly() && prefs.replyEnabled) addReplyBubble()
-        if (!waterOnly() && prefs.screenRecEnabled) addScreenRecBubble()
-        if (!waterOnly() && prefs.volumeButtonsEnabled) {
-            addVolumeBubble(+1)
-            addVolumeBubble(-1)
+        if (prefs.replyEnabled && shown("reply")) addReplyBubble()
+        if (prefs.screenRecEnabled && shown("screenrec")) addScreenRecBubble()
+        if (prefs.volumeButtonsEnabled) {
+            if (shown("volup")) addVolumeBubble(+1)
+            if (shown("voldown")) addVolumeBubble(-1)
         }
         if (callBubbleWanted()) addCallBubble()
         layoutExpandedFolders()
@@ -370,7 +373,11 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
 
     private fun rebuildStickers() {
         removeStickerBubbles()
-        if (!waterOnly() && !floatingPaused()) for (s in prefs.getStickers()) addStickerBubble(s)
+        if (!floatingPaused()) {
+            val water = waterOnly()
+            val wk = if (water) prefs.waterKeys else emptySet()
+            for (s in prefs.getStickers()) if (!water || "sticker:${s.packageName}" in wk) addStickerBubble(s)
+        }
         layoutExpandedFolders()
     }
 
@@ -1048,8 +1055,9 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
     }
 
     /** 닫힌 폴더 안에 들어 있어서 화면에 올리지 않는 버튼인지 */
+    // 워터 모드에서는 폴더를 안 띄우므로, 워터 모드에 보이게 고른 버튼은 폴더 안에 있어도 따로 나온다
     private fun hiddenByFolder(key: String): Boolean =
-        folders.any { key in it.members && it.id !in expanded }
+        !waterOnly() && folders.any { key in it.members && it.id !in expanded }
 
     private fun defaultFolderPos(): Pair<Int, Int> = dp(12) to (screenSize().second * 0.5f).roundToInt()
 
@@ -2769,6 +2777,17 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
 
     /** 길게 누르기(떼지 않아도 적용): 워터=모드 토글, 배민리프레시=앱 열기, 그 외 아이콘=삭제 */
     private fun onLongPress(b: Bubble) {
+        // 고정한 버튼은 길게 눌러도 지우지 않는다 (지우는 동작이 없는 버튼은 원래대로)
+        val k = b.key
+        val deletes = b.optimize || b.reply || b.volume != 0 || (b.screenRec && !screenRecording) ||
+            b.capture || b.voice || b.restartPkg != null || b.isSticker
+        val locked = prefs.lockedKeys
+        val isLocked = (k != null && k in locked) || (b.volume != 0 && ("volup" in locked || "voldown" in locked))
+        if (deletes && isLocked) {
+            b.frame.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            toast("🔒 고정된 버튼이라 지우지 않았어요 (설정에서 풀 수 있어요)")
+            return
+        }
         when {
             b.pee -> {
                 prefs.waterModeEnabled = !prefs.waterModeEnabled
