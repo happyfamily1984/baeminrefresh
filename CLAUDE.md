@@ -1,6 +1,6 @@
 # 배민리프레시 — 새 세션 인수인계
 
-현재 버전: **1.43.0 (versionCode 80)** · 패키지 `com.baeminrefresh.app` · minSdk 26 / targetSdk 35 · Kotlin · View 기반(Compose 아님)
+현재 버전: **1.44.0 (versionCode 81)** · 패키지 `com.baeminrefresh.app` · minSdk 26 / targetSdk 35 · Kotlin · View 기반(Compose 아님)
 
 ## 0. 먼저 읽기 — 사용자와 일하는 방식
 
@@ -49,7 +49,7 @@
 ### 꼭 알아둘 설계 규칙
 
 - **스티커 앱 아이디**: 일반 `패키지` · 다른 프로필(업무) `패키지@프로필번호` · **멀티로그인 개인용 복제본 `mlp:<가상사용자번호>:<패키지>`**(1.37.0). 복제본 목록은 `content://com.happyfamily1984.multilogin.personal.clones`(열 pkg/user/title), 실행은 그 앱의 `ShortcutLaunchActivity`(extra `pkg`, `user`). 코드는 `TargetApps.isClone/cloneApps/launchClone`.
-- **버튼 키 체계(폴더용)**: `"main"`(기본 재시작) · `"rapp:<pkg>"` · `"sticker:<pkg>"` · `"capture"` · `"voice"` · `"pee"` · `"optimize"` · `"diary"` · `"idea"`(일기장 쓰기) · `"reply"`(답변 추천) · `"screenrec"`(화면 녹화) · `"volup"` · `"voldown"`(볼륨 버튼). 통화 증폭 버튼(`callBoost`)은 통화 중에만 뜨는 임시 버튼이라 폴더 불가. 새 버튼을 추가하면 `Bubble.key`, `validFolderKeys()`, `addBubbleByKey()`, `Prefs.savedPosOfKey/setSavedPosOfKey`, `savedPosOf`, `savePositionAt`, `onBubbleTapped`, `onLongPress`, `applyAppearance`, `buildAll`, 폴더 만들기 목록(`MainActivity.showFolderCreator`)을 모두 손봐야 한다.
+- **버튼 키 체계(폴더용)**: `"main"`(기본 재시작) · `"rapp:<pkg>"` · `"sticker:<pkg>"` · `"capture"` · `"voice"` · `"pee"` · `"optimize"` · `"diary"` · `"idea"`(일기장 쓰기) · `"reply"`(답변 추천) · `"screenrec"`(화면 녹화) · `"volup"` · `"voldown"`(볼륨 버튼) · `"paste"`(붙여넣기). 통화 증폭 버튼(`callBoost`)은 통화 중에만 뜨는 임시 버튼이라 폴더 불가. 새 버튼을 추가하면 `Bubble.key`, `validFolderKeys()`, `addBubbleByKey()`, `Prefs.savedPosOfKey/setSavedPosOfKey`, `savedPosOf`, `savePositionAt`, `onBubbleTapped`, `onLongPress`, `applyAppearance`, `buildAll`, 폴더 만들기 목록(`MainActivity.showFolderCreator`)을 모두 손봐야 한다.
 - **재진입 주의**: prefs 리스너(`onSharedPreferenceChanged`)는 메인 스레드에서 **동기**로 `buildAll()`을 부른다. `buildAll()` 안에서 prefs를 쓰면 중첩 재구성이 일어나므로, 정리 저장은 `peeHandler.post{}`로 미룬다(`refreshFolders` 참고).
 - **폴더**: 닫힌 폴더의 멤버는 `hiddenByFolder(key)`로 각 `addXxxBubble()` 맨 앞에서 건너뜀. 펼치면 멤버 버블을 만들고 `layoutFolder()`가 폴더 바로 아래(공간 없으면 위)에 세로로 세움. 펼친 멤버는 `inFolder>=0`이라 위치 저장 안 함, 위아래로 끌어 순서 변경(`reorderFolderMember`), **폴더와 가로로 화면 폭 30% 넘게 끌어내 놓으면 폴더에서 빠짐**(`takeOutOfFolder`, 1.40.0). 반대로 **폴더 밖 버튼을 끌어 폴더 위(가운데끼리 크기의 60% 안)에 놓으면 그 폴더에 들어감**(`folderUnder`/`putIntoFolder`, 1.41.0; 폴더가 1.25배 커지고 진동). **폴더 밖 버튼끼리 겹쳐 놓으면 새 폴더**(`makeFolderOf`, 1.42.0; 아래 버튼 자리에 생김). 폴더 탭 0.28초 지연 후 더블탭 판정. 길게 0.6초=반응, 1.5초=폴더 풀기(`dissolveFolder`).
 - **오버레이**: 접근성 연결 시 `TYPE_ACCESSIBILITY_OVERLAY`(통화 화면 위에도 보임), 아니면 `TYPE_APPLICATION_OVERLAY`. `refreshOverlayType()`.
@@ -95,6 +95,7 @@
 - 1.41.0 **폴더 위에 놓아 넣기**: 폴더 밖 버튼(키가 있는 것 — 통화 증폭·폴더 제외)을 끌어 폴더 버튼 위에 올리면 폴더가 커지고 진동, 놓으면 `Prefs.addToFolder`로 그 폴더에 추가(다른 폴더에 있었으면 거기서는 뺌). 위치 저장·벽 붙이기는 하지 않음.
 - 1.42.0 ① **버튼끼리 겹쳐 폴더 만들기**: 폴더 밖 버튼을 다른 폴더 밖 버튼 위에 끌어 놓으면(아래 버튼이 커지고 진동) 두 버튼으로 새 폴더(`Prefs.addFolder`, 위치=아래 버튼 자리). 폴더 위가 우선. ② **복제본 스티커 한 번에 열기**(사용자: "두 번 눌러야 열림"): 멀티로그인 개인용(`multi-login-app`의 `personal`, NewBlackbox 엔진)의 `ShortcutLaunchActivity`가 엔진이 식어 있으면 첫 요청이 묻히는 것으로 추정 → `FloatingService.launchClone`이 1.2초·2.8초 뒤 화면이 누르기 전 앱이거나 멀티로그인 앱이면 실행을 다시 요청(접근성 없으면 1.2초 뒤 1회).
 - 1.43.0 설정 **📌 버튼 고정 · 워터 모드** 카드(폴더 카드 아래): ① 🔒 길게 눌러도 안 지워질 버튼 고르기(`Prefs.lockedKeys`, 버튼 키 집합; 지우는 버튼만 목록) ② 💧 워터 모드에도 보일 버튼 고르기(`Prefs.waterKeys`, `Features.PEE`일 때만 보임). 워터 모드면 `buildAll`이 물방울 + `waterKeys` 버튼만 올리고 폴더는 숨김, `hiddenByFolder`는 워터 모드에서 false(폴더 멤버도 따로 나옴). 목록은 `MainActivity.buttonItems()`(폴더 만들기와 공유), 지금 꺼진 버튼의 선택은 저장 때 유지.
+- 1.44.0 실험실 **📋 붙여넣기 버튼**(초록, `Bubble.paste`, 키 `paste`, 위치 `Prefs.diaryPos("paste")`, 처음엔 오른쪽 벽 높이 50%, `Prefs.pasteButtonEnabled`): 탭 → 접근성 `pasteClipboard()`가 `findInputNode()`(음성 입력과 같은 입력칸 찾기)에 포커스 주고 `ACTION_PASTE`(클립보드는 그 앱이 읽으므로 우리 앱의 백그라운드 클립보드 제한과 무관). 실패 시 토스트(입력칸 없음/붙여넣기 실패). 길게=지움(고정 가능).
 
 ## 4. 기기 검증 상태 (중요)
 
@@ -115,6 +116,7 @@
   14. **폴더 위에 놓아 넣기(1.41.0)**: 폴더 위로 끌면 폴더가 커지고 진동, 놓으면 들어가는지, 닫힌/펼친 폴더 둘 다.
   15. **1.42.0**: 버튼끼리 겹쳐 새 폴더 생기는지, 복제본 스티커가 한 번 눌러 열리는지(안 되면 멀티로그인 앱 쪽 `ShortcutLaunchActivity`를 고쳐야 함 — 엔진 준비 후 실행·finish 늦추기).
   16. **1.43.0**: 고정 버튼 길게 눌러도 안 지워지는지, 워터 모드에 고른 버튼만 남는지(폴더 안 버튼 포함), 워터 모드 끄면 원래대로.
+  17. **붙여넣기 버튼(1.44.0)**: 카톡·텔레그램·브라우저 등에서 한 번 탭으로 붙는지, 입력칸이 여러 개인 화면에서 맞는 칸에 들어가는지.
   7. **답변 추천(1.30.0~1.31.0)**: 스레드 답글 화면에서 상대 글만 정확히 읽히는지·접힌 답글 칸이 펼쳐져 입력되는지, 텔레그램/카톡에서 대화가 제대로 읽히는지(특히 텔레그램은 말풍선을 직접 그려서 접근성 글자가 다를 수 있음), 나/상대 구분, 입력창 교체, 답변 품질·속도, 실패 시 토스트 문구.
 
 ### 휴대폰 교체 후 다시 할 일 (2026-11 사용자 폰 교체 예정)

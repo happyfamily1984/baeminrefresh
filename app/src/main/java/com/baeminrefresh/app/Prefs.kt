@@ -217,6 +217,11 @@ class Prefs(context: Context) {
     // ---------------- 볼륨 +/− 버튼 (실험실) ----------------
 
     /** 켜면 플로팅 + / − 볼륨 버튼 두 개가 뜬다 */
+    /** 실험실: 📋 붙여넣기 버튼 (누르면 입력창에 바로 붙여넣기) */
+    var pasteButtonEnabled: Boolean
+        get() = sp.getBoolean(KEY_PASTE_ENABLED, false)
+        set(value) = sp.edit().putBoolean(KEY_PASTE_ENABLED, value).apply()
+
     var volumeButtonsEnabled: Boolean
         get() = sp.getBoolean(KEY_VOLUME_ENABLED, false)
         set(value) = sp.edit().putBoolean(KEY_VOLUME_ENABLED, value).apply()
@@ -463,7 +468,7 @@ class Prefs(context: Context) {
         key == "pee" -> peePosX to peePosY
         key == "optimize" -> optPosX to optPosY
         key == "diary" || key == "idea" || key == "reply" || key == "screenrec" ||
-            key == "volup" || key == "voldown" -> diaryPos(key)
+            key == "volup" || key == "voldown" || key == "paste" -> diaryPos(key)
         key.startsWith("rapp:") -> getRestartApps().firstOrNull { it.packageName == key.removePrefix("rapp:") }
             ?.let { it.x to it.y } ?: (-1 to -1)
         key.startsWith("sticker:") -> getStickers().firstOrNull { it.packageName == key.removePrefix("sticker:") }
@@ -479,7 +484,7 @@ class Prefs(context: Context) {
             key == "pee" -> { peePosX = x; peePosY = y }
             key == "optimize" -> { optPosX = x; optPosY = y }
             key == "diary" || key == "idea" || key == "reply" || key == "screenrec" ||
-                key == "volup" || key == "voldown" -> setDiaryPos(key, x, y)
+                key == "volup" || key == "voldown" || key == "paste" -> setDiaryPos(key, x, y)
             key.startsWith("rapp:") -> updateRestartAppPosition(key.removePrefix("rapp:"), x, y)
             key.startsWith("sticker:") -> updateStickerPosition(key.removePrefix("sticker:"), x, y)
         }
@@ -508,6 +513,7 @@ class Prefs(context: Context) {
         const val KEY_KEEPALIVE_ENABLED = "lab_keepalive_enabled"
         const val KEY_SCREENREC_ENABLED = "lab_screenrec_enabled"
         const val KEY_VOLUME_ENABLED = "lab_volume_enabled"
+        const val KEY_PASTE_ENABLED = "lab_paste_enabled"
         const val QUALITY_HIGH = 0
         const val QUALITY_MID = 1
         const val QUALITY_LOW = 2

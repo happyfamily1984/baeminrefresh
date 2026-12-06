@@ -131,6 +131,7 @@ class MainActivity : AppCompatActivity() {
         setupKeepAlive()
         setupScreenRec()
         setupVolumeButtons()
+        setupPasteButton()
         setupMediaQuality()
 
         if (Features.PEE) {
@@ -762,6 +763,7 @@ class MainActivity : AppCompatActivity() {
         if (prefs.optimizeEnabled) items += "optimize" to "폰 최적화"
         if (prefs.replyEnabled) items += "reply" to "💬 답변 추천"
         if (prefs.screenRecEnabled) items += "screenrec" to "⏺ 화면 녹화"
+        if (prefs.pasteButtonEnabled) items += "paste" to "📋 붙여넣기"
         if (prefs.volumeButtonsEnabled) {
             items += "volup" to "🔊 볼륨 +"
             items += "voldown" to "🔉 볼륨 −"
@@ -901,6 +903,22 @@ class MainActivity : AppCompatActivity() {
                 R.id.media_quality_high -> Prefs.QUALITY_HIGH
                 R.id.media_quality_mid -> Prefs.QUALITY_MID
                 else -> Prefs.QUALITY_LOW
+            }
+        }
+    }
+
+    private fun setupPasteButton() {
+        val sw = findViewById<MaterialSwitch>(R.id.paste_switch)
+        sw.isChecked = prefs.pasteButtonEnabled
+        sw.setOnCheckedChangeListener { _, checked ->
+            prefs.pasteButtonEnabled = checked
+            if (checked) {
+                val msg = when {
+                    RestartAccessibilityService.instance == null -> "접근성에서 '배민리프레시'를 켜야 붙여넣기가 돼요"
+                    !FloatingService.isRunning -> "위에서 '플로팅 버튼 표시'를 켜면 📋 버튼이 나타나요"
+                    else -> null
+                }
+                msg?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
             }
         }
     }

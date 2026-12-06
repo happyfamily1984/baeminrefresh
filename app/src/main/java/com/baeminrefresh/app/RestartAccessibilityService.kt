@@ -158,6 +158,21 @@ class RestartAccessibilityService : AccessibilityService() {
      * 클립보드 붙여넣기(ACTION_PASTE)로 넣어, 플레이스홀더("메시지")에 영향받지 않고 커서 자리에 삽입된다.
      * 붙여넣기가 안 되는 경우에만 전체 텍스트 설정으로 대체.
      */
+    /**
+     * 📋 붙여넣기 버튼: 지금 클립보드 내용을 입력창에 붙여넣는다(길게 눌러 '붙여넣기' 고르는 것과 같음).
+     * 클립보드는 입력창 앱이 직접 읽으므로 우리 앱이 클립보드를 읽을 필요가 없다.
+     * 0 = 성공, 1 = 입력창 없음, 2 = 붙여넣기 실패(클립보드가 비었거나 그 칸이 막음)
+     */
+    fun pasteClipboard(): Int {
+        val node = findInputNode() ?: return 1
+        if (!node.isFocused) {
+            if (!node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)) {
+                node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            }
+        }
+        return if (node.performAction(AccessibilityNodeInfo.ACTION_PASTE)) 0 else 2
+    }
+
     fun insertText(text: String): Boolean {
         val node = findInputNode() ?: return false
         // 포커스가 없는 입력창이면 먼저 눌러서 포커스를 준다
