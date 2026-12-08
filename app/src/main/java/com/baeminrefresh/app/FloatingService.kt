@@ -64,6 +64,8 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
         val volume: Int = 0,
         /** 📋 붙여넣기 버튼 */
         val paste: Boolean = false,
+        /** 글자 버튼: "selectall"(☑ 전체선택) 또는 "textmenu"(⋯ 글자 메뉴 열기) */
+        val textAct: String? = null,
     ) {
         /** 펼쳐진 폴더 안에 보이는 중이면 그 폴더 id (끌기 불가, 폴더 옆에 자동 배치) */
         var inFolder: Int = -1
@@ -82,6 +84,7 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
             volume > 0 -> "volup"
             volume < 0 -> "voldown"
             paste -> "paste"
+            textAct != null -> textAct
             restartPkg != null -> "rapp:$restartPkg"
             restart -> "main"
             launchPkg != null -> "sticker:$launchPkg"
@@ -257,7 +260,7 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
             Prefs.KEY_STICKERS -> rebuildStickers()
             Prefs.KEY_RESTART_APPS, Prefs.KEY_FOLDERS, Prefs.KEY_OPT_ENABLED -> buildAll()
             Prefs.KEY_REPLY_ENABLED, Prefs.KEY_SCREENREC_ENABLED, Prefs.KEY_VOLUME_ENABLED,
-            Prefs.KEY_PASTE_ENABLED -> buildAll()
+            Prefs.KEY_PASTE_ENABLED, Prefs.KEY_SELECTALL_ENABLED, Prefs.KEY_TEXTMENU_ENABLED -> buildAll()
             Prefs.KEY_DIARY_ENABLED -> {
                 diaryAttach(prefs.diaryEnabled)
                 buildAll()
@@ -371,6 +374,8 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
             if (shown("voldown")) addVolumeBubble(-1)
         }
         if (prefs.pasteButtonEnabled && shown("paste")) addPasteBubble()
+        if (prefs.selectAllEnabled && shown("selectall")) addTextActBubble("selectall")
+        if (prefs.textMenuEnabled && shown("textmenu")) addTextActBubble("textmenu")
         if (callBubbleWanted()) addCallBubble()
         layoutExpandedFolders()
         updatePeeState()
@@ -631,11 +636,36 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
 
     private fun addPasteBubble() {
         if (bubbles.any { it.paste } || hiddenByFolder("paste")) return
+        addTextBubble(Bubble(paste = true), "📋", PASTE_COLOR)
+    }
+
+    /** ☑ 전체선택 / ⋯ 글자 메뉴 버튼 */
+    private fun addTextActBubble(act: String) {
+        if (bubbles.any { it.textAct == act } || hiddenByFolder(act)) return
+        if (act == "selectall") addTextBubble(Bubble(textAct = act), "☑", SELECTALL_COLOR)
+        else addTextBubble(Bubble(textAct = act), "⋯", TEXTMENU_COLOR)
+    }
+
+    private fun onTextActTapped(act: String) {
+        val service = RestartAccessibilityService.instance
+        if (service == null) {
+            toast("접근성 설정에서 '배민리프레시'를 켜야 동작해요")
+            openSettingsScreen()
+            return
+        }
+        val r = if (act == "selectall") service.selectAllText() else service.openTextMenu()
+        when (r) {
+            1 -> toast("입력칸을 못 찾았어요. 입력칸을 한 번 누른 뒤 다시 눌러 주세요")
+            2 -> toast("입력칸이 비어 있어요")
+        }
+    }
+
+    /** 글자(이모지) 하나를 얹은 동그란 버튼 */
+    private fun addTextBubble(b: Bubble, label: String, color: Int) {
         val sizePx = dp(prefs.buttonSizeDp)
-        val b = Bubble(paste = true)
         b.iv = ImageView(this)
         b.tv = TextView(this).apply {
-            text = "📋"
+            text = label
             setTextColor(0xFFFFFFFF.toInt())
             setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sizePx * 0.45f)
             gravity = Gravity.CENTER
@@ -645,7 +675,7 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
         b.frame = FrameLayout(this).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(PASTE_COLOR)
+                setColor(color)
                 setStroke(dp(2), 0xFFFFFFFF.toInt())
             }
             elevation = dp(6).toFloat()
@@ -1093,6 +1123,8 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
         if (prefs.replyEnabled) add("reply")
         if (prefs.screenRecEnabled) add("screenrec")
         if (prefs.pasteButtonEnabled) add("paste")
+        if (prefs.selectAllEnabled) add("selectall")
+        if (prefs.textMenuEnabled) add("textmenu")
         if (prefs.volumeButtonsEnabled) {
             add("volup")
             add("voldown")
@@ -1207,6 +1239,8 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
             key == "volup" -> if (prefs.volumeButtonsEnabled) addVolumeBubble(+1)
             key == "voldown" -> if (prefs.volumeButtonsEnabled) addVolumeBubble(-1)
             key == "paste" -> if (prefs.pasteButtonEnabled) addPasteBubble()
+            key == "selectall" -> if (prefs.selectAllEnabled) addTextActBubble(key)
+            key == "textmenu" -> if (prefs.textMenuEnabled) addTextActBubble(key)
             key == DiaryLink.KIND_DIARY || key == DiaryLink.KIND_IDEA -> if (prefs.diaryEnabled) addDiaryBubble(key)
             key == "pee" -> addPeeBubble()
         }
@@ -2491,7 +2525,7 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
             }
         } else if (b.callBoost) {
             // 글자만 있는 버튼
-        } else if (b.diary != null || b.volume != 0 || b.paste) {
+        } else if (b.diary != null || b.volume != 0 || b.paste || b.textAct != null) {
             b.tv?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sizePx * (if (b.volume != 0) 0.6f else 0.45f))
         } else if (b.capture || b.voice || b.isFolder || b.optimize || b.reply || b.screenRec) {
             b.iv.layoutParams = FrameLayout.LayoutParams(sizePx * 3 / 5, sizePx * 3 / 5, Gravity.CENTER)
@@ -2556,12 +2590,15 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
                     (w - size) to ((h * 0.35f).roundToInt() + step)
                 } else x to y
             }
-            b.paste -> {
-                val (x, y) = prefs.diaryPos("paste")
+            b.paste || b.textAct != null -> {
+                val key = b.key!!
+                val (x, y) = prefs.diaryPos(key)
                 if (x < 0 || y < 0) {
-                    // 처음에는 오른쪽 벽 가운데쯤
+                    // 처음에는 오른쪽 벽 가운데쯤: 📋 아래에 ☑, 그 아래 ⋯
                     val (w, h) = screenSize()
-                    (w - dp(prefs.buttonSizeDp)) to (h * 0.5f).roundToInt()
+                    val size = dp(prefs.buttonSizeDp)
+                    val idx = when (key) { "selectall" -> 1; "textmenu" -> 2; else -> 0 }
+                    (w - size) to ((h * 0.5f).roundToInt() + idx * (size + dp(prefs.buttonGapDp)))
                 } else x to y
             }
             b.screenRec -> {
@@ -2845,7 +2882,7 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
     private fun onLongPress(b: Bubble) {
         // 고정한 버튼은 길게 눌러도 지우지 않는다 (지우는 동작이 없는 버튼은 원래대로)
         val k = b.key
-        val deletes = b.optimize || b.reply || b.volume != 0 || b.paste || (b.screenRec && !screenRecording) ||
+        val deletes = b.optimize || b.reply || b.volume != 0 || b.paste || b.textAct != null || (b.screenRec && !screenRecording) ||
             b.capture || b.voice || b.restartPkg != null || b.isSticker
         val locked = prefs.lockedKeys
         val isLocked = (k != null && k in locked) || (b.volume != 0 && ("volup" in locked || "voldown" in locked))
@@ -2876,6 +2913,14 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
             b.paste -> {
                 prefs.pasteButtonEnabled = false
                 toast("붙여넣기 버튼을 지웠어요")
+            }
+            b.textAct == "selectall" -> {
+                prefs.selectAllEnabled = false
+                toast("전체선택 버튼을 지웠어요")
+            }
+            b.textAct == "textmenu" -> {
+                prefs.textMenuEnabled = false
+                toast("메뉴 열기 버튼을 지웠어요")
             }
             b.volume != 0 -> {
                 prefs.volumeButtonsEnabled = false
@@ -2916,6 +2961,7 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
             b.screenRec -> prefs.setDiaryPos("screenrec", x, y)
             b.volume != 0 -> prefs.setDiaryPos(if (b.volume > 0) "volup" else "voldown", x, y)
             b.paste -> prefs.setDiaryPos("paste", x, y)
+            b.textAct != null -> prefs.setDiaryPos(b.textAct, x, y)
             b.optimize -> {
                 prefs.optPosX = x
                 prefs.optPosY = y
@@ -3069,6 +3115,7 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
             b.screenRec -> onScreenRecTapped()
             b.volume != 0 -> onVolumeTapped(b.volume)
             b.paste -> onPasteTapped()
+            b.textAct != null -> onTextActTapped(b.textAct)
             b.isRestart -> onRestartTapped(b)
             else -> launchApp(b.launchPkg!!)
         }
@@ -3219,6 +3266,8 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
         private const val REC_SAVED_NOTIFICATION_ID = 3
         private val VOLUME_COLOR = 0xFF4B5BA6.toInt() // 볼륨 버튼: 남색
         private val PASTE_COLOR = 0xFF2E8B57.toInt() // 붙여넣기 버튼: 초록
+        private val SELECTALL_COLOR = 0xFF2F7FA8.toInt() // 전체선택 버튼: 파랑
+        private val TEXTMENU_COLOR = 0xFF7A5C3E.toInt() // 글자 메뉴 버튼: 갈색
         private val REC_COLOR = 0xFF3A3F47.toInt() // 화면 녹화 버튼: 짙은 회색
         private const val LONG_PRESS_MS = 600L
         private const val FOLDER_DISSOLVE_MS = 1500L // 폴더는 이만큼 눌러야 풀린다

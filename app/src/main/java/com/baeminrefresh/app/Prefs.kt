@@ -222,6 +222,16 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_PASTE_ENABLED, false)
         set(value) = sp.edit().putBoolean(KEY_PASTE_ENABLED, value).apply()
 
+    /** 실험실: ☑ 전체선택 버튼 */
+    var selectAllEnabled: Boolean
+        get() = sp.getBoolean(KEY_SELECTALL_ENABLED, false)
+        set(value) = sp.edit().putBoolean(KEY_SELECTALL_ENABLED, value).apply()
+
+    /** 실험실: ⋯ 글자 메뉴 열기 버튼 (입력칸 길게 누르기와 같음) */
+    var textMenuEnabled: Boolean
+        get() = sp.getBoolean(KEY_TEXTMENU_ENABLED, false)
+        set(value) = sp.edit().putBoolean(KEY_TEXTMENU_ENABLED, value).apply()
+
     var volumeButtonsEnabled: Boolean
         get() = sp.getBoolean(KEY_VOLUME_ENABLED, false)
         set(value) = sp.edit().putBoolean(KEY_VOLUME_ENABLED, value).apply()
@@ -468,7 +478,8 @@ class Prefs(context: Context) {
         key == "pee" -> peePosX to peePosY
         key == "optimize" -> optPosX to optPosY
         key == "diary" || key == "idea" || key == "reply" || key == "screenrec" ||
-            key == "volup" || key == "voldown" || key == "paste" -> diaryPos(key)
+            key == "volup" || key == "voldown" || key == "paste" ||
+            key == "selectall" || key == "textmenu" -> diaryPos(key)
         key.startsWith("rapp:") -> getRestartApps().firstOrNull { it.packageName == key.removePrefix("rapp:") }
             ?.let { it.x to it.y } ?: (-1 to -1)
         key.startsWith("sticker:") -> getStickers().firstOrNull { it.packageName == key.removePrefix("sticker:") }
@@ -484,7 +495,8 @@ class Prefs(context: Context) {
             key == "pee" -> { peePosX = x; peePosY = y }
             key == "optimize" -> { optPosX = x; optPosY = y }
             key == "diary" || key == "idea" || key == "reply" || key == "screenrec" ||
-                key == "volup" || key == "voldown" || key == "paste" -> setDiaryPos(key, x, y)
+                key == "volup" || key == "voldown" || key == "paste" ||
+                key == "selectall" || key == "textmenu" -> setDiaryPos(key, x, y)
             key.startsWith("rapp:") -> updateRestartAppPosition(key.removePrefix("rapp:"), x, y)
             key.startsWith("sticker:") -> updateStickerPosition(key.removePrefix("sticker:"), x, y)
         }
@@ -514,6 +526,8 @@ class Prefs(context: Context) {
         const val KEY_SCREENREC_ENABLED = "lab_screenrec_enabled"
         const val KEY_VOLUME_ENABLED = "lab_volume_enabled"
         const val KEY_PASTE_ENABLED = "lab_paste_enabled"
+        const val KEY_SELECTALL_ENABLED = "lab_selectall_enabled"
+        const val KEY_TEXTMENU_ENABLED = "lab_textmenu_enabled"
         const val QUALITY_HIGH = 0
         const val QUALITY_MID = 1
         const val QUALITY_LOW = 2

@@ -132,6 +132,7 @@ class MainActivity : AppCompatActivity() {
         setupScreenRec()
         setupVolumeButtons()
         setupPasteButton()
+        setupTextButtons()
         setupMediaQuality()
 
         if (Features.PEE) {
@@ -764,6 +765,8 @@ class MainActivity : AppCompatActivity() {
         if (prefs.replyEnabled) items += "reply" to "💬 답변 추천"
         if (prefs.screenRecEnabled) items += "screenrec" to "⏺ 화면 녹화"
         if (prefs.pasteButtonEnabled) items += "paste" to "📋 붙여넣기"
+        if (prefs.selectAllEnabled) items += "selectall" to "☑ 전체선택"
+        if (prefs.textMenuEnabled) items += "textmenu" to "⋯ 글자 메뉴 열기"
         if (prefs.volumeButtonsEnabled) {
             items += "volup" to "🔊 볼륨 +"
             items += "voldown" to "🔉 볼륨 −"
@@ -905,6 +908,26 @@ class MainActivity : AppCompatActivity() {
                 else -> Prefs.QUALITY_LOW
             }
         }
+    }
+
+    private fun setupTextButtons() {
+        fun bind(id: Int, get: () -> Boolean, set: (Boolean) -> Unit, what: String) {
+            val sw = findViewById<MaterialSwitch>(id)
+            sw.isChecked = get()
+            sw.setOnCheckedChangeListener { _, checked ->
+                set(checked)
+                if (checked) {
+                    val msg = when {
+                        RestartAccessibilityService.instance == null -> "접근성에서 '배민리프레시'를 켜야 동작해요"
+                        !FloatingService.isRunning -> "위에서 '플로팅 버튼 표시'를 켜면 $what 버튼이 나타나요"
+                        else -> null
+                    }
+                    msg?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
+                }
+            }
+        }
+        bind(R.id.selectall_switch, { prefs.selectAllEnabled }, { prefs.selectAllEnabled = it }, "☑")
+        bind(R.id.textmenu_switch, { prefs.textMenuEnabled }, { prefs.textMenuEnabled = it }, "⋯")
     }
 
     private fun setupPasteButton() {

@@ -173,6 +173,67 @@ class RestartAccessibilityService : AccessibilityService() {
         return if (node.performAction(AccessibilityNodeInfo.ACTION_PASTE)) 0 else 2
     }
 
+    /** 입력칸 안의 실제 글자 (안내 글자(힌트)만 있으면 빈 글자) */
+    private fun realText(node: AccessibilityNodeInfo): String {
+        val t = node.text?.toString() ?: ""
+        val hint = if (android.os.Build.VERSION.SDK_INT >= 26) node.hintText?.toString() else null
+        return if (!hint.isNullOrEmpty() && t == hint) "" else t
+    }
+
+    /** 입력칸 가운데를 진짜 손가락처럼 길게 누른다 (글자 메뉴가 뜸). 못 하면 false */
+    private fun longPressNode(node: AccessibilityNodeInfo, onDone: () -> Unit): Boolean {
+        val r = android.graphics.Rect()
+        node.getBoundsInScreen(r)
+        if (r.isEmpty) return false
+        val dm = resources.displayMetrics
+        val x = r.exactCenterX().coerceIn(1f, dm.widthPixels - 1f)
+        val y = r.exactCenterY().coerceIn(1f, dm.heightPixels - 1f)
+        val path = android.graphics.Path().apply { moveTo(x, y) }
+        val stroke = android.accessibilityservice.GestureDescription.StrokeDescription(path, 0, 800)
+        return runCatching {
+            dispatchGesture(
+                android.accessibilityservice.GestureDescription.Builder().addStroke(stroke).build(),
+                object : AccessibilityService.GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: android.accessibilityservice.GestureDescription?) = onDone()
+                    override fun onCancelled(gestureDescription: android.accessibilityservice.GestureDescription?) = onDone()
+                }, null
+            )
+        }.getOrDefault(false)
+    }
+
+    /**
+     * ⋯ 글자 메뉴 버튼: 입력칸을 길게 누른 것처럼 '복사·잘라내기·붙여넣기·전체선택' 메뉴를 띄운다.
+     * 0 = 성공, 1 = 입력칸 없음
+     */
+    fun openTextMenu(): Int {
+        val node = findInputNode() ?: return 1
+        if (!node.isFocused) node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        if (!longPressNode(node) {}) node.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
+        return 0
+    }
+
+    /**
+     * ☑ 전체선택 버튼: 입력칸 글자를 전부 선택한다. 먼저 길게 눌러 글자 메뉴를 띄운 뒤 선택 범위를 전체로 넓혀서,
+     * 선택된 채로 '복사·잘라내기' 메뉴가 보이게 한다.
+     * 0 = 성공, 1 = 입력칸 없음, 2 = 입력칸이 비어 있음
+     */
+    fun selectAllText(): Int {
+        val node = findInputNode() ?: return 1
+        val len = realText(node).length
+        if (len == 0) return 2
+        if (!node.isFocused) node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val selectAll = {
+            val sel = android.os.Bundle().apply {
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, len)
+            }
+            runCatching { node.refresh() }
+            node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, sel)
+        }
+        if (!longPressNode(node) { handler.postDelayed({ selectAll() }, 250L) }) selectAll()
+        return 0
+    }
+
     fun insertText(text: String): Boolean {
         val node = findInputNode() ?: return false
         // 포커스가 없는 입력창이면 먼저 눌러서 포커스를 준다
