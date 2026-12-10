@@ -3177,6 +3177,7 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
             val now = RestartAccessibilityService.instance?.currentForegroundPackage()
             if (now == before) TargetApps.launch(this, id) // 아무것도 안 열렸을 때만 한 번 더
         }, 2500L)
+    }
     private var cloneLaunchSeq = 0
 
     // ---------------- 재시작 ----------------
