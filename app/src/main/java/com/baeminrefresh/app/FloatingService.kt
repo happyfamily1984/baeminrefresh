@@ -3166,22 +3166,17 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
             toast("복제본을 실행할 수 없어요 (멀티로그인 개인용이 설치돼 있는지 확인해 주세요)")
             return
         }
-        val svc = RestartAccessibilityService.instance
-        val before = svc?.currentForegroundPackage()
+        // 1.45.1: 다시 실행은 최대 1번, 화면이 '누르기 전 앱 그대로'일 때만.
+        // (복제본 화면도 패키지가 멀티로그인 앱이라, 예전처럼 멀티로그인이면 다시 누르게 하면
+        //  이미 열린 복제본을 두 번 더 실행했다 — 사용자: "세 번 정도 실행된다")
+        val before = RestartAccessibilityService.instance?.currentForegroundPackage() ?: return
+        if (before == TargetApps.MLP_PKG) return // 다른 복제본/멀티로그인 화면에서 눌렀으면 판단 불가 → 다시 안 함
         val seq = ++cloneLaunchSeq
-        val delays = if (before == null) longArrayOf(1200L) else longArrayOf(1200L, 2800L)
-        for (d in delays) {
-            peeHandler.postDelayed({
-                if (seq != cloneLaunchSeq) return@postDelayed // 그 사이에 다른 복제본을 눌렀음
-                if (before != null) {
-                    val now = RestartAccessibilityService.instance?.currentForegroundPackage()
-                    // 화면이 다른 앱으로 바뀌었으면 열린 것. 멀티로그인 앱 자체(실행 중계 화면)면 아직 모르니 한 번 더.
-                    if (now != before && now != TargetApps.MLP_PKG) { cloneLaunchSeq++; return@postDelayed }
-                }
-                TargetApps.launch(this, id)
-            }, d)
-        }
-    }
+        peeHandler.postDelayed({
+            if (seq != cloneLaunchSeq) return@postDelayed // 그 사이에 다른 복제본을 눌렀음
+            val now = RestartAccessibilityService.instance?.currentForegroundPackage()
+            if (now == before) TargetApps.launch(this, id) // 아무것도 안 열렸을 때만 한 번 더
+        }, 2500L)
     private var cloneLaunchSeq = 0
 
     // ---------------- 재시작 ----------------
