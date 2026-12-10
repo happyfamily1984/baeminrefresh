@@ -218,7 +218,9 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
             runCatching { recRecorder?.stop() }
             runCatching { recRecorder?.release() }
             recRecorder = null
-            cleanupRec(saved = true)
+            val engOk = recEngine?.let { e -> runCatching { e.stop() }.getOrDefault(false) }
+            recEngine = null
+            cleanupRec(saved = engOk ?: true)
         }
         voiceWanted = false
         gemRecorder?.let { r ->
@@ -716,6 +718,8 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
         private set
     private var recProjection: android.media.projection.MediaProjection? = null
     private var recRecorder: android.media.MediaRecorder? = null
+    /** 재생음까지 녹음할 때 쓰는 엔진 (재생음 끄면 예전처럼 MediaRecorder) */
+    private var recEngine: ScreenRecEngine? = null
     private var recDisplay: android.hardware.display.VirtualDisplay? = null
     private var recUri: android.net.Uri? = null
     private var recPfd: android.os.ParcelFileDescriptor? = null
@@ -812,16 +816,22 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
     private fun startScreenRec(code: Int, data: Intent) {
         if (screenRecording) return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
-        val withMic = prefs.screenRecMic && ContextCompat.checkSelfPermission(
+        val audioPerm = ContextCompat.checkSelfPermission(
             this, android.Manifest.permission.RECORD_AUDIO
         ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        var withMic = prefs.screenRecMic && audioPerm
+        // 재생음(폰 소리) 녹음도 '녹음' 권한이 있어야 한다
+        val withInternal = prefs.screenRecInternal && audioPerm
+        if (prefs.screenRecInternal && !audioPerm) toast("녹음 권한이 없어 폰 소리는 빼고 화면만 녹화해요 (배민리프레시 설정에서 켜 주세요)")
         // 안드로이드 14+: 화면 녹화용 포그라운드 서비스로 먼저 올라가야 녹화 권한을 받을 수 있다
         var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-        if (withMic) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-        try {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, recNotification(), type)
-        } catch (e: Exception) {
+        val micType = if (withMic || withInternal) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+        val fgOk = runCatching { ServiceCompat.startForeground(this, NOTIFICATION_ID, recNotification(), type or micType) }.isSuccess ||
+            (micType != 0 && runCatching {
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, recNotification(), type)
+            }.isSuccess.also { if (it) withMic = false }) // 마이크 표시가 막히면 마이크 없이
+        if (!fgOk) {
             toast("화면 녹화를 시작할 수 없어요")
             runCatching { startAsForeground() }
             return
@@ -851,6 +861,7 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
 
         // 저장 위치: 갤러리 Movies/배민리프레시
         val name = "배민리프레시_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date()) + ".mp4"
+        if (withInternal && startRecEngine(proj, name, vw, vh, fps, bitrate, if (q == Prefs.QUALITY_HIGH) 128_000 else 96_000, withMic, dpi)) return
         val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) android.media.MediaRecorder(this)
         else @Suppress("DEPRECATION") android.media.MediaRecorder()
         try {
@@ -914,13 +925,93 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
         }, 500L)
     }
 
+    /** 새 갤러리 영상 항목을 만들고 쓰기용 파일을 연다 (recUri·recPfd 에 저장) */
+    private fun openRecOutput(name: String): android.os.ParcelFileDescriptor {
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, name)
+            put(android.provider.MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            put(android.provider.MediaStore.Video.Media.RELATIVE_PATH, "Movies/배민리프레시")
+            put(android.provider.MediaStore.Video.Media.IS_PENDING, 1)
+        }
+        val uri = contentResolver.insert(
+            android.provider.MediaStore.Video.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY), values
+        ) ?: throw IllegalStateException("no uri")
+        recUri = uri
+        val pfd = contentResolver.openFileDescriptor(uri, "rw") ?: throw IllegalStateException("no fd")
+        recPfd = pfd
+        return pfd
+    }
+
+    /**
+     * 재생음(+마이크)까지 녹음하는 엔진으로 녹화 시작. 준비에 실패하면 정리하고 false (→ 예전 방식으로 화면만이라도).
+     */
+    private fun startRecEngine(
+        proj: android.media.projection.MediaProjection, name: String,
+        vw: Int, vh: Int, fps: Int, bitrate: Int, audioBitrate: Int, withMic: Boolean, dpi: Int,
+    ): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        val engine: ScreenRecEngine
+        val surface: android.view.Surface
+        try {
+            val pfd = openRecOutput(name)
+            engine = ScreenRecEngine(pfd.fileDescriptor, vw, vh, fps, bitrate, audioBitrate, proj, internalAudio = true, micAudio = withMic)
+            surface = engine.prepare()
+        } catch (e: Exception) {
+            runCatching { recPfd?.close() }
+            recPfd = null
+            recUri?.let { u -> runCatching { contentResolver.delete(u, null, null) } }
+            recUri = null
+            return false
+        }
+        if (!engine.internalAudioOk) toast("이 폰에서 폰 소리를 잡지 못해 ${if (withMic) "마이크 소리만" else "화면만"} 녹화해요")
+        recEngine = engine
+        screenRecording = true
+        recStartedAt = System.currentTimeMillis()
+        buildAll()
+        if (!recScreenOffOn) {
+            ContextCompat.registerReceiver(
+                this, recScreenOff, android.content.IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            recScreenOffOn = true
+        }
+        // 허용 창이 사라질 시간을 잠깐 둔 뒤 녹화 시작
+        peeHandler.postDelayed({
+            if (!screenRecording || recEngine !== engine) return@postDelayed
+            try {
+                recDisplay = proj.createVirtualDisplay(
+                    "BaeminRefreshScreenRec", vw, vh, dpi,
+                    android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                    surface, null, null
+                )
+                engine.start()
+                recStartedAt = System.currentTimeMillis()
+            } catch (e: Exception) {
+                toast("녹화를 시작하지 못했어요")
+                stopScreenRec(null, failed = true)
+            }
+        }, 500L)
+        return true
+    }
+
     /** 녹화를 끝내고 저장한다. message: 끝난 이유 안내(없으면 기본 문구) */
     private fun stopScreenRec(message: String?, failed: Boolean = false) {
         if (!screenRecording) return
         screenRecording = false
         val rec = recRecorder
         recRecorder = null
-        val stoppedOk = !failed && rec != null && runCatching { rec.stop() }.isSuccess
+        val engine = recEngine
+        recEngine = null
+        // 엔진: 화면 넣기를 먼저 멈추고(가상 화면 해제) 파일을 마무리
+        if (engine != null) {
+            runCatching { recDisplay?.release() }
+            recDisplay = null
+        }
+        val stoppedOk = if (engine != null) {
+            val ok = runCatching { engine.stop() }.getOrDefault(false)
+            !failed && ok
+        } else {
+            !failed && rec != null && runCatching { rec.stop() }.isSuccess
+        }
         runCatching { rec?.release() }
         cleanupRec(saved = stoppedOk)
         runCatching { startAsForeground() }

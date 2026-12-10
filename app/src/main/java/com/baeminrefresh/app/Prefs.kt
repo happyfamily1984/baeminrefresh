@@ -244,6 +244,11 @@ class Prefs(context: Context) {
         set(value) = sp.edit().putBoolean(KEY_SCREENREC_ENABLED, value).apply()
 
     /** 마이크 소리도 같이 녹음 */
+    /** 화면 녹화 때 폰에서 재생되는 소리(음악·영상·게임)도 같이 녹음 (기본 켬) */
+    var screenRecInternal: Boolean
+        get() = sp.getBoolean("lab_screenrec_internal", true)
+        set(value) = sp.edit().putBoolean("lab_screenrec_internal", value).apply()
+
     var screenRecMic: Boolean
         get() = sp.getBoolean("lab_screenrec_mic", false)
         set(value) = sp.edit().putBoolean("lab_screenrec_mic", value).apply()

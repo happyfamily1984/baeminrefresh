@@ -1,6 +1,6 @@
 # 배민리프레시 — 새 세션 인수인계
 
-현재 버전: **1.45.0 (versionCode 83)** · 패키지 `com.baeminrefresh.app` · minSdk 26 / targetSdk 35 · Kotlin · View 기반(Compose 아님)
+현재 버전: **1.46.0 (versionCode 84)** · 패키지 `com.baeminrefresh.app` · minSdk 26 / targetSdk 35 · Kotlin · View 기반(Compose 아님)
 
 ## 0. 먼저 읽기 — 사용자와 일하는 방식
 
@@ -43,6 +43,7 @@
 | `DiaryLink.kt` | 일기장 앱(`io.github.happyfamily1984.diary`, 저장소 `happyfamily1984/diary-app`) 연결: 명령 보내기(provider call), 화면 열기 인텐트 |
 | `ReplyAi.kt` | 답변 추천: APK에 암호화되어 든 제미나이 키 풀기(`unlock`), 모델·키 순차 시도(`suggest`), 프롬프트 |
 | `KeepAlive.kt` | 배민커넥트 꺼짐 방지: 15초마다 꺼짐 감지(FLAG_STOPPED 전환 / 화면 밖에서 FGS 멈춤) → 다시 켜고 보던 앱으로 복귀. 1분 1회·30분 6회 제한 |
+| `ScreenRecEngine.kt` | 화면 녹화(재생음 포함) 엔진: MediaCodec(H.264, Surface 입력) + AudioRecord(재생음 캡처 `AudioPlaybackCaptureConfiguration` + 마이크 섞기) → AAC → MediaMuxer |
 | `ScreenRecordActivity.kt` | 화면 녹화 허용 창(MediaProjection 동의)만 띄우는 투명 화면 → `FloatingService.ACTION_SCREENREC_START` |
 | `BootReceiver.kt`, `Features.kt` | 부팅 시 자동 시작 / 기능 플래그 |
 
@@ -98,6 +99,7 @@
 - 1.43.1 **복제본 스티커에 멀티로그인 커스텀 아이콘**: 멀티로그인 개인용 0.1.28+ 의 `ClonesProvider`가 `icon_png`(BLOB, 없으면 null)를 같이 보냄 → `TargetApps.cloneApps`가 `cloneIcons`에 담고 `iconOf`가 `cloneCustomIcon`을 원본 아이콘보다 먼저 씀(번호 배지는 그대로). 열이 없는 구버전이면 원본 아이콘. 기기 확인 대기. **미확정**: 복제본 2 스티커가 1을 연다는 신고 — 멀티로그인 로그상 바로가기 실행이 전부 `user=0`, 멀티로그인 자체 그리드는 정상. 낡은 스티커로 추정(지우고 다시 추가 안내), 그래도 그러면 스티커 id 저장을 볼 것.
 - 1.44.0 실험실 **📋 붙여넣기 버튼**(초록, `Bubble.paste`, 키 `paste`, 위치 `Prefs.diaryPos("paste")`, 처음엔 오른쪽 벽 높이 50%, `Prefs.pasteButtonEnabled`): 탭 → 접근성 `pasteClipboard()`가 `findInputNode()`(음성 입력과 같은 입력칸 찾기)에 포커스 주고 `ACTION_PASTE`(클립보드는 그 앱이 읽으므로 우리 앱의 백그라운드 클립보드 제한과 무관). 실패 시 토스트(입력칸 없음/붙여넣기 실패). 길게=지움(고정 가능).
 - 1.45.0 실험실 **☑ 전체선택**(파랑)·**⋯ 글자 메뉴 열기**(갈색) 버튼: `Bubble.textAct`("selectall"/"textmenu" = 키), `Prefs.selectAllEnabled/textMenuEnabled`, 위치 `diaryPos(키)`(처음엔 📋 아래로 차례로). 📋·☑·⋯는 `addTextBubble`(글자 얹은 원) 공유. 접근성: `openTextMenu()` = 입력칸 가운데를 0.8초 길게 누르는 제스처(`longPressNode`, 안 되면 ACTION_LONG_CLICK) → 복사/붙여넣기 메뉴. `selectAllText()` = 같은 길게 누르기로 메뉴를 띄운 뒤 0.25초 뒤 `ACTION_SET_SELECTION(0, 글자 수)`(힌트만 있으면 '비어 있음'). 주의: 입력칸 가운데에 플로팅 버튼이 겹치면 그 버튼이 눌림.
+- 1.46.0 **화면 녹화에 폰 재생음**(`Prefs.screenRecInternal`, 기본 켬, 화면 녹화 카드 스위치 '폰에서 나는 소리 같이 녹음'): 켜져 있고 녹음 권한이 있으면 `startRecEngine` → `ScreenRecEngine`(MediaRecorder는 재생음을 못 받음). 재생음은 USAGE_MEDIA/GAME/UNKNOWN만(통화·녹음 막은 앱 제외), 44.1kHz 스테레오, 마이크 옵션이 켜져 있으면 모노 마이크를 더해 섞음. 오디오 PTS = `System.nanoTime` 기준(영상 Surface 타임스탬프와 같은 시계). 먹서는 트랙이 다 잡힐 때까지 조각을 복사해 보관. 엔진 준비 실패 → 예전 MediaRecorder 방식(화면만/마이크). 재생음 끄면 예전 방식 그대로. FGS 타입에 마이크 추가(거부되면 마이크 없이 재시도). 기기 확인 대기(소리·싱크·긴 녹화).
 
 ## 4. 기기 검증 상태 (중요)
 
@@ -120,6 +122,7 @@
   16. **1.43.0**: 고정 버튼 길게 눌러도 안 지워지는지, 워터 모드에 고른 버튼만 남는지(폴더 안 버튼 포함), 워터 모드 끄면 원래대로.
   17. **붙여넣기 버튼(1.44.0)**: 카톡·텔레그램·브라우저 등에서 한 번 탭으로 붙는지, 입력칸이 여러 개인 화면에서 맞는 칸에 들어가는지.
   18. **전체선택·글자 메뉴(1.45.0)**: ☑ 누르면 전체가 선택되고 복사 메뉴가 보이는지(메뉴가 단어 하나 기준으로 남는지), ⋯ 누르면 메뉴가 뜨는지, 카톡·브라우저 등.
+  19. **녹화 재생음(1.46.0)**: 유튜브·음악 소리가 녹화에 들어가는지, 소리와 화면 싱크, 마이크 옵션 같이 켰을 때 섞이는지, 10분 이상 녹화, 화면 끄기로 끝냈을 때 파일 정상인지.
   7. **답변 추천(1.30.0~1.31.0)**: 스레드 답글 화면에서 상대 글만 정확히 읽히는지·접힌 답글 칸이 펼쳐져 입력되는지, 텔레그램/카톡에서 대화가 제대로 읽히는지(특히 텔레그램은 말풍선을 직접 그려서 접근성 글자가 다를 수 있음), 나/상대 구분, 입력창 교체, 답변 품질·속도, 실패 시 토스트 문구.
 
 ### 휴대폰 교체 후 다시 할 일 (2026-11 사용자 폰 교체 예정)

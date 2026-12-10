@@ -971,6 +971,14 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "위에서 '플로팅 버튼 표시'를 켜면 ⏺버튼이 나타나요", Toast.LENGTH_LONG).show()
             }
         }
+        val internal = findViewById<MaterialSwitch>(R.id.screenrec_internal_switch)
+        internal.isChecked = prefs.screenRecInternal
+        internal.setOnCheckedChangeListener { _, checked ->
+            prefs.screenRecInternal = checked
+            if (checked && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED
+            ) micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
         val mic = findViewById<MaterialSwitch>(R.id.screenrec_mic_switch)
         mic.isChecked = prefs.screenRecMic
         mic.setOnCheckedChangeListener { _, checked ->

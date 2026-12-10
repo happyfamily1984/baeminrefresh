@@ -1495,6 +1495,22 @@
                     </LinearLayout>
 
                     <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/screenrec_internal_switch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="폰에서 나는 소리 같이 녹음 (음악·영상·게임 소리)"
+                        android:textColor="@color/text_main"
+                        android:textSize="14sp" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="전화 통화 소리와, 녹음을 막아 둔 일부 앱(넷플릭스·은행 앱 등)의 소리는 안드로이드 규칙상 녹음되지 않아요."
+                        android:textColor="@color/text_sub"
+                        android:textSize="12sp" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/screenrec_mic_switch"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
