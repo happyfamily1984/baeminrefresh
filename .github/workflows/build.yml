@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   build:
@@ -54,3 +55,19 @@ jobs:
           body: |
             아래 **BaeminRefresh.apk**를 눌러 내려받아 설치하세요.
             설치 방법과 Play 프로텍트에 막힐 때의 해결 방법은 README를 참고하세요.
+      # 저장 용량 아끼기: 빌드 결과(아티팩트)와 릴리스는 최근 2개(이번 것 + 바로 전 것)만 남기고 지운다.
+      - name: Delete old builds (keep latest 2)
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api "repos/$REPO/actions/artifacts?per_page=100" --paginate --jq '.artifacts[] | "\(.created_at) \(.id)"' \
+            | sort -r | tail -n +3 | while read -r _ id; do
+              gh api -X DELETE "repos/$REPO/actions/artifacts/$id" >/dev/null || true
+            done
+          gh api "repos/$REPO/releases?per_page=100" --paginate --jq '.[] | "\(.created_at) \(.id) \(.tag_name)"' \
+            | sort -r | tail -n +3 | while read -r _ id tag; do
+              gh api -X DELETE "repos/$REPO/releases/$id" >/dev/null || true
+              gh api -X DELETE "repos/$REPO/git/refs/tags/$tag" >/dev/null || true
+            done

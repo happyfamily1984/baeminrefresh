@@ -19,6 +19,7 @@
 - 저장소 `happyfamily1984/baeminrefresh`. **기본 브랜치는 `ccr-6a53d790-1wzl37`**.
 - GitHub Actions(`.github/workflows/build.yml`)가 push마다 릴리스 APK를 빌드한다. **릴리스(latest 링크) 게시는 기본 브랜치에 push할 때만** 된다. 다른 브랜치는 아티팩트만 만든다.
   - 그래서 세션이 다른 브랜치를 배정해도, 사용자에게 줄 빌드는 **기본 브랜치에도 push**해야 한다. (지금까지는 `git push origin HEAD:ccr-6a53d790-1wzl37` + 세션 브랜치 둘 다 push함)
+- **GitHub 용량 규칙(사용자 지정)**: 빌드할 때마다 GitHub Actions가 옛 빌드를 자동으로 지운다 — 아티팩트(·릴리스)는 **최근 2개(이번 것 + 바로 전 것)만** 남긴다(`.github/workflows/build.yml` 마지막 단계 `Delete old builds (keep latest 2)`, 권한 `actions: write`). 워크플로를 새로 만들거나 고칠 때 이 단계를 빼지 말 것.
 - 받는 링크(항상 최신): https://github.com/happyfamily1984/baeminrefresh/releases/latest/download/BaeminRefresh.apk
   기존 앱 위에 덮어 설치 = 업데이트. 서명키는 GitHub Secret(`SIGNING_KEYSTORE_BASE64`, `SIGNING_PASSWORD`)로 CI가 주입.
 - **작업 절차**: 코드 수정 → `app/build.gradle.kts`의 `versionCode`/`versionName` 올림 → commit → push → Actions 성공 확인 → 링크 전달.
