@@ -940,6 +940,71 @@ class RestartAccessibilityService : AccessibilityService() {
         }, LAUNCH_DELAY_MS)
     }
 
+    // ---------------- 삼성 보안 폴더 앱 열기 ----------------
+
+    private var sfSeq = 0
+
+    /**
+     * 보안 폴더를 연 직후 부른다. 최대 25초(지문·비밀번호 풀 시간 포함) 동안 보안 폴더 화면에서
+     * [name] 과 이름이 같은 아이콘을 찾아 누른다. 안 보이면 가끔 다음 페이지로 넘겨 본다.
+     */
+    fun openSecureFolderApp(name: String) {
+        val seq = ++sfSeq
+        val key = norm(name)
+        if (key.isEmpty()) return
+        val start = android.os.SystemClock.elapsedRealtime()
+        var tries = 0
+        var sawFolder = false
+        fun step() {
+            if (seq != sfSeq) return
+            val elapsed = android.os.SystemClock.elapsedRealtime() - start
+            if (elapsed > 25_000L) {
+                if (sawFolder) android.widget.Toast.makeText(this, "보안 폴더에서 '$name' 아이콘을 못 찾았어요. 앱 이름이 화면 글자와 같은지 확인해 주세요", android.widget.Toast.LENGTH_LONG).show()
+                return
+            }
+            tries++
+            val roots = runCatching { windows.mapNotNull { it.root } }.getOrDefault(emptyList())
+                .filter { it.packageName?.toString() == TargetApps.SF_PKG }
+            if (roots.isNotEmpty()) sawFolder = true
+            var target: AccessibilityNodeInfo? = null
+            for (r in roots) {
+                target = findNode(r) { n -> n.isVisibleToUser && (norm(n.text) == key || norm(n.contentDescription) == key) }
+                    ?: findNode(r) { n -> n.isVisibleToUser && n.text == null && norm(n.contentDescription).startsWith(key) }
+                if (target != null) break
+            }
+            val t = target
+            if (t != null) {
+                if (!clickUp(t)) {
+                    val b = Rect().also { t.getBoundsInScreen(it) }
+                    tap(b.exactCenterX(), b.exactCenterY())
+                }
+                return
+            }
+            // 아이콘이 다른 페이지에 있을 수 있어, 보안 폴더 화면이 보이고 몇 번 못 찾으면 옆 페이지로 넘김
+            if (roots.isNotEmpty() && tries % 6 == 0) {
+                for (r in roots) {
+                    val sc = findNode(r) { it.isScrollable && it.isVisibleToUser }
+                    if (sc != null) { sc.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD); break }
+                }
+            }
+            handler.postDelayed({ step() }, 400L)
+        }
+        handler.postDelayed({ step() }, 500L)
+    }
+
+    private fun norm(cs: CharSequence?): String = cs?.toString()?.replace(" ", "")?.replace("\u200b", "")?.lowercase() ?: ""
+
+    private fun clickUp(n: AccessibilityNodeInfo): Boolean {
+        var cur: AccessibilityNodeInfo? = n
+        var depth = 0
+        while (cur != null && depth < 5) {
+            if (cur.isClickable && cur.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            cur = cur.parent
+            depth++
+        }
+        return false
+    }
+
     // ---------------- 폰 최적화 도우미 ----------------
 
     /** 지금 화면에 떠 있는 앱의 패키지 (모르면 null) */

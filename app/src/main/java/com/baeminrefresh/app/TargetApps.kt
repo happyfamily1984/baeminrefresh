@@ -17,7 +17,45 @@ object TargetApps {
     // 스티커에는 앱 아이디를 "패키지" 로 저장한다. 다른 프로필의 앱은 "패키지@프로필번호"
     // (UserManager 가 주는 프로필 고유 번호)로 저장해서 구분한다. 폴더 키도 "sticker:패키지@번호".
 
-    fun isOtherProfile(id: String): Boolean = '@' in id && !isClone(id)
+    fun isOtherProfile(id: String): Boolean = '@' in id && !isClone(id) && !isSecureFolder(id)
+
+    // ---------------- 삼성 보안 폴더 앱 ----------------
+    // 보안 폴더 안의 앱은 다른 앱에게 목록이 보이지 않고 직접 실행도 못 한다.
+    // 그래서 스티커에는 "sf:<앱 이름>" 만 저장하고, 누르면 보안 폴더를 연 뒤
+    // 접근성으로 그 이름의 아이콘을 찾아 눌러 준다(RestartAccessibilityService.openSecureFolderApp).
+    const val SF_PKG = "com.samsung.knox.securefolder"
+    fun isSecureFolder(id: String): Boolean = id.startsWith("sf:")
+    fun secureFolderName(id: String): String = id.removePrefix("sf:")
+    fun secureFolderInstalled(ctx: Context): Boolean =
+        runCatching { ctx.packageManager.getLaunchIntentForPackage(SF_PKG) != null }.getOrDefault(false)
+
+    /** 보안 폴더 앱 아이콘: 내 프로필에 같은 이름 앱이 있으면 그 아이콘, 없으면 첫 글자 동그라미 + 🔒 배지 */
+    private fun secureFolderIcon(ctx: Context, id: String): Drawable {
+        val name = secureFolderName(id)
+        val key = name.replace(" ", "").lowercase()
+        val same = runCatching {
+            launchableApps(ctx).firstOrNull { it.label.replace(" ", "").lowercase() == key }
+        }.getOrNull()
+        val base = same?.let { runCatching { ctx.packageManager.getApplicationIcon(it.packageName) }.getOrNull() }
+            ?: letterIcon(ctx, name)
+        return withBadge(ctx, base, "🔒", 0xFF5B8DEF.toInt(), 0xFF2F5BD3.toInt())
+    }
+
+    private fun letterIcon(ctx: Context, name: String): Drawable {
+        val size = 192
+        val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        p.color = 0xFF3B4A6B.toInt()
+        c.drawCircle(size / 2f, size / 2f, size / 2f - 4f, p)
+        p.color = android.graphics.Color.WHITE
+        p.textAlign = android.graphics.Paint.Align.CENTER
+        p.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        p.textSize = size * 0.45f
+        val ch = name.trim().take(1).ifEmpty { "?" }
+        c.drawText(ch, size / 2f, size / 2f - (p.descent() + p.ascent()) / 2f, p)
+        return android.graphics.drawable.BitmapDrawable(ctx.resources, bmp)
+    }
 
     // ---------------- 멀티로그인 개인용 복제본 ----------------
     // 멀티로그인 개인용(가상 공간)의 복제본은 "mlp:<가상사용자번호>:<패키지>" 로 저장한다.
@@ -67,7 +105,10 @@ object TargetApps {
     }
 
     /** 원래 앱 아이콘 오른쪽 아래에 보라색 번호 배지를 붙인다 (원본 앱 스티커와 구분) */
-    private fun withCloneBadge(ctx: Context, base: Drawable, number: String): Drawable {
+    private fun withCloneBadge(ctx: Context, base: Drawable, number: String): Drawable =
+        withBadge(ctx, base, number, 0xFFA594FA.toInt(), 0xFF6150E6.toInt())
+
+    private fun withBadge(ctx: Context, base: Drawable, number: String, c1: Int, c2: Int): Drawable {
         val size = 192
         val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
         val c = android.graphics.Canvas(bmp)
@@ -80,7 +121,7 @@ object TargetApps {
         p.color = android.graphics.Color.WHITE
         c.drawCircle(cx, cy, r + 6f, p)
         p.shader = android.graphics.LinearGradient(cx - r, cy - r, cx + r, cy + r,
-            0xFFA594FA.toInt(), 0xFF6150E6.toInt(), android.graphics.Shader.TileMode.CLAMP)
+            c1, c2, android.graphics.Shader.TileMode.CLAMP)
         c.drawCircle(cx, cy, r, p)
         p.shader = null
         p.color = android.graphics.Color.WHITE
@@ -140,6 +181,7 @@ object TargetApps {
 
     /** 앱 아이콘 (다른 프로필 앱은 💼 표시가 붙은 아이콘). 없으면 null */
     fun iconOf(ctx: Context, id: String): Drawable? {
+        if (isSecureFolder(id)) return secureFolderIcon(ctx, id)
         if (isClone(id)) {
             // 사용자가 복제본에 따로 지정한 이미지가 있으면 그걸, 없으면 원본 앱 아이콘을 쓴다.
             val base = cloneCustomIcon(ctx, id)
@@ -157,6 +199,7 @@ object TargetApps {
 
     /** 앱 이름 (다른 프로필 앱은 끝에 💼). 없으면 null */
     fun labelOfId(ctx: Context, id: String): String? {
+        if (isSecureFolder(id)) return "${secureFolderName(id)} 🔐"
         if (isClone(id)) return cloneLabel(ctx, id)
         if (!isOtherProfile(id)) return labelOf(ctx, id)
         val user = userOf(ctx, id) ?: return null
@@ -168,6 +211,7 @@ object TargetApps {
 
     /** 앱이 아직 있는지 (다른 프로필이 잠깐 꺼져 있으면 있는 것으로 본다 — 스티커를 지우지 않게) */
     fun exists(ctx: Context, id: String): Boolean {
+        if (isSecureFolder(id)) return true // 보안 폴더 안은 볼 수 없으니 지우지 않는다
         // 복제본: 멀티로그인 개인용과 원본 앱이 설치돼 있으면 있는 것으로 본다
         if (isClone(id)) return labelOf(ctx, MLP_PKG) != null && labelOf(ctx, clonePkg(id)) != null
         if (!isOtherProfile(id)) return labelOf(ctx, id) != null
@@ -179,6 +223,13 @@ object TargetApps {
 
     /** 앱 실행. 다른 프로필 앱은 LauncherApps 로 그 프로필에서 연다. 성공하면 true */
     fun launch(ctx: Context, id: String): Boolean {
+        if (isSecureFolder(id)) {
+            val intent = ctx.packageManager.getLaunchIntentForPackage(SF_PKG) ?: return false
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            if (runCatching { ctx.startActivity(intent) }.isFailure) return false
+            RestartAccessibilityService.instance?.openSecureFolderApp(secureFolderName(id))
+            return true
+        }
         if (isClone(id)) return launchClone(ctx, id)
         if (!isOtherProfile(id)) {
             val intent = ctx.packageManager.getLaunchIntentForPackage(id) ?: return false

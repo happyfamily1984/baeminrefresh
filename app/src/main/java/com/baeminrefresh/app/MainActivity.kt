@@ -209,7 +209,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun showStickerPicker() {
         val existing = prefs.getStickers().map { it.packageName }.toSet()
-        val apps = TargetApps.launchableAppsAllProfiles(this).filter { it.packageName !in existing }
+        val apps = TargetApps.launchableAppsAllProfiles(this).filter { it.packageName !in existing }.toMutableList()
+        // 삼성 보안 폴더 앱은 목록에 안 보여서, 이름을 적어 추가한다
+        if (TargetApps.secureFolderInstalled(this)) apps.add(0, AppEntry("🔐 보안 폴더 안의 앱 추가…", SF_ADD))
         if (apps.isEmpty()) {
             Toast.makeText(this, "추가할 앱이 없어요", Toast.LENGTH_SHORT).show()
             return
@@ -223,7 +225,8 @@ class MainActivity : AppCompatActivity() {
                 val v = super.getView(position, convertView, parent)
                 val tv = v.findViewById<TextView>(android.R.id.text1)
                 tv.text = apps[position].label
-                val icon = TargetApps.iconOf(this@MainActivity, apps[position].packageName)
+                val icon = if (apps[position].packageName == SF_ADD) null
+                    else TargetApps.iconOf(this@MainActivity, apps[position].packageName)
                 icon?.setBounds(0, 0, iconSize, iconSize)
                 tv.setCompoundDrawables(icon, null, null, null)
                 tv.compoundDrawablePadding = pad
@@ -233,7 +236,38 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("스티커로 만들 앱을 고르세요")
             .setAdapter(adapter) { _, which ->
+                if (apps[which].packageName == SF_ADD) { showSecureFolderAdd(existing); return@setAdapter }
                 prefs.addSticker(apps[which].packageName)
+                renderStickers()
+                if (!FloatingService.isRunning || !Settings.canDrawOverlays(this)) {
+                    Toast.makeText(this, "위에서 '플로팅 버튼 표시'를 켜면 스티커가 화면에 나타나요", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("취소", null)
+            .show()
+    }
+
+    /** 보안 폴더 앱 스티커: 보안 폴더 화면에 보이는 앱 이름을 적게 한다 */
+    private fun showSecureFolderAdd(existing: Set<String>) {
+        val input = android.widget.EditText(this).apply {
+            hint = "예: 피클"
+            setSingleLine()
+        }
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val box = android.widget.FrameLayout(this).apply { setPadding(pad, pad / 2, pad, 0); addView(input) }
+        AlertDialog.Builder(this)
+            .setTitle("보안 폴더 안의 앱")
+            .setMessage("보안 폴더 화면에 보이는 앱 이름을 그대로 적어 주세요.\n스티커를 누르면 보안 폴더를 열고 그 앱을 대신 눌러 줘요(접근성 필요).")
+            .setView(box)
+            .setPositiveButton("추가") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isEmpty()) return@setPositiveButton
+                val id = "sf:$name"
+                if (id in existing) {
+                    Toast.makeText(this, "이미 있는 스티커예요", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                prefs.addSticker(id)
                 renderStickers()
                 if (!FloatingService.isRunning || !Settings.canDrawOverlays(this)) {
                     Toast.makeText(this, "위에서 '플로팅 버튼 표시'를 켜면 스티커가 화면에 나타나요", Toast.LENGTH_LONG).show()
@@ -731,6 +765,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val SF_ADD = "sf:<add>"
         private val HELP_TEXT = """
             • 버튼을 눌렀는데 '앱 정보' 화면에서 멈춰요
               → 접근성 스위치를 껐다가 다시 켜 주세요. 휴대폰을 재부팅한 뒤에도 가끔 필요해요.

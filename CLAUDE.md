@@ -1,6 +1,6 @@
 # 배민리프레시 — 새 세션 인수인계
 
-현재 버전: **1.46.0 (versionCode 85)** · 패키지 `com.baeminrefresh.app` · minSdk 26 / targetSdk 35 · Kotlin · View 기반(Compose 아님)
+현재 버전: **1.47.0 (versionCode 86)** · 패키지 `com.baeminrefresh.app` · minSdk 26 / targetSdk 35 · Kotlin · View 기반(Compose 아님)
 
 ## 0. 먼저 읽기 — 사용자와 일하는 방식
 
@@ -51,6 +51,7 @@
 ### 꼭 알아둘 설계 규칙
 
 - **스티커 앱 아이디**: 일반 `패키지` · 다른 프로필(업무) `패키지@프로필번호` · **멀티로그인 개인용 복제본 `mlp:<가상사용자번호>:<패키지>`**(1.37.0). 복제본 목록은 `content://com.happyfamily1984.multilogin.personal.clones`(열 pkg/user/title/icon_png), 실행은 그 앱의 `ShortcutLaunchActivity`(extra `pkg`, `user`). 코드는 `TargetApps.isClone/cloneApps/launchClone`.
+- **삼성 보안 폴더 앱 스티커 `sf:<앱 이름>`**(1.47.0): 보안 폴더는 일반 앱에 앱 목록(LauncherApps 프로필)도 실행도 안 열어 준다 → 스티커 고르기 맨 위 '🔐 보안 폴더 안의 앱 추가…'에서 이름을 적어 저장. 탭 = `com.samsung.knox.securefolder` 실행 → 접근성 `openSecureFolderApp(이름)`이 25초 동안 보안 폴더 창에서 글자/설명이 그 이름인 아이콘을 찾아 누름(6번마다 옆 페이지로 넘김). 아이콘 = 내 프로필 같은 이름 앱 아이콘(없으면 첫 글자) + 파란 🔒 배지. `exists`는 항상 true.
 - **버튼 키 체계(폴더용)**: `"main"`(기본 재시작) · `"rapp:<pkg>"` · `"sticker:<pkg>"` · `"capture"` · `"voice"` · `"pee"` · `"optimize"` · `"diary"` · `"idea"`(일기장 쓰기) · `"reply"`(답변 추천) · `"screenrec"`(화면 녹화) · `"volup"` · `"voldown"`(볼륨 버튼) · `"paste"`(붙여넣기) · `"selectall"`(전체선택) · `"textmenu"`(글자 메뉴). 통화 증폭 버튼(`callBoost`)은 통화 중에만 뜨는 임시 버튼이라 폴더 불가. 새 버튼을 추가하면 `Bubble.key`, `validFolderKeys()`, `addBubbleByKey()`, `Prefs.savedPosOfKey/setSavedPosOfKey`, `savedPosOf`, `savePositionAt`, `onBubbleTapped`, `onLongPress`, `applyAppearance`, `buildAll`, 폴더 만들기 목록(`MainActivity.showFolderCreator`)을 모두 손봐야 한다.
 - **재진입 주의**: prefs 리스너(`onSharedPreferenceChanged`)는 메인 스레드에서 **동기**로 `buildAll()`을 부른다. `buildAll()` 안에서 prefs를 쓰면 중첩 재구성이 일어나므로, 정리 저장은 `peeHandler.post{}`로 미룬다(`refreshFolders` 참고).
 - **폴더**: 닫힌 폴더의 멤버는 `hiddenByFolder(key)`로 각 `addXxxBubble()` 맨 앞에서 건너뜀. 펼치면 멤버 버블을 만들고 `layoutFolder()`가 폴더 바로 아래(공간 없으면 위)에 세로로 세움. 펼친 멤버는 `inFolder>=0`이라 위치 저장 안 함, 위아래로 끌어 순서 변경(`reorderFolderMember`), **폴더와 가로로 화면 폭 30% 넘게 끌어내 놓으면 폴더에서 빠짐**(`takeOutOfFolder`, 1.40.0). 반대로 **폴더 밖 버튼을 끌어 폴더 위(가운데끼리 크기의 60% 안)에 놓으면 그 폴더에 들어감**(`folderUnder`/`putIntoFolder`, 1.41.0; 폴더가 1.25배 커지고 진동). **폴더 밖 버튼끼리 겹쳐 놓으면 새 폴더**(`makeFolderOf`, 1.42.0; 아래 버튼 자리에 생김). 폴더 탭 0.28초 지연 후 더블탭 판정. 길게 0.6초=반응, 1.5초=폴더 풀기(`dissolveFolder`).
@@ -102,6 +103,7 @@
 - 1.45.0 실험실 **☑ 전체선택**(파랑)·**⋯ 글자 메뉴 열기**(갈색) 버튼: `Bubble.textAct`("selectall"/"textmenu" = 키), `Prefs.selectAllEnabled/textMenuEnabled`, 위치 `diaryPos(키)`(처음엔 📋 아래로 차례로). 📋·☑·⋯는 `addTextBubble`(글자 얹은 원) 공유. 접근성: `openTextMenu()` = 입력칸 가운데를 0.8초 길게 누르는 제스처(`longPressNode`, 안 되면 ACTION_LONG_CLICK) → 복사/붙여넣기 메뉴. `selectAllText()` = 같은 길게 누르기로 메뉴를 띄운 뒤 0.25초 뒤 `ACTION_SET_SELECTION(0, 글자 수)`(힌트만 있으면 '비어 있음'). 주의: 입력칸 가운데에 플로팅 버튼이 겹치면 그 버튼이 눌림.
 - 1.45.1 **복제본 스티커가 세 번 실행되던 것 고침**(사용자: "세 번 정도 실행된다"): 1.42.0의 다시 실행은 화면이 멀티로그인 앱이면 또 눌렀는데, **복제본 화면 자체도 패키지가 멀티로그인 앱**이라 열려도 항상 2번 더 실행했다. 이제 접근성이 있을 때만, 2.5초 뒤 화면이 누르기 전 앱 그대로일 때만 1번 다시 실행(누르기 전이 멀티로그인이면 안 함). 멀티로그인 0.1.32+ 에서 첫 요청이 묻히는 문제를 따로 고침. 기기 확인 대기.
 - 1.46.0 **화면 녹화에 폰 재생음**(`Prefs.screenRecInternal`, 기본 켬, 화면 녹화 카드 스위치 '폰에서 나는 소리 같이 녹음'): 켜져 있고 녹음 권한이 있으면 `startRecEngine` → `ScreenRecEngine`(MediaRecorder는 재생음을 못 받음). 재생음은 USAGE_MEDIA/GAME/UNKNOWN만(통화·녹음 막은 앱 제외), 44.1kHz 스테레오, 마이크 옵션이 켜져 있으면 모노 마이크를 더해 섞음. 오디오 PTS = `System.nanoTime` 기준(영상 Surface 타임스탬프와 같은 시계). 먹서는 트랙이 다 잡힐 때까지 조각을 복사해 보관. 엔진 준비 실패 → 예전 MediaRecorder 방식(화면만/마이크). 재생음 끄면 예전 방식 그대로. FGS 타입에 마이크 추가(거부되면 마이크 없이 재시도). 기기 확인 대기(소리·싱크·긴 녹화).
+- 1.47.0 **삼성 보안 폴더 앱 스티커**(사용자: 보안 폴더에 피클 설치): 위 설계 규칙의 `sf:` 참고. 기기 확인 대기(보안 폴더 창을 접근성이 읽을 수 있는지가 관건).
 
 
 ## 4. 기기 검증 상태 (중요)
@@ -126,6 +128,7 @@
   17. **붙여넣기 버튼(1.44.0)**: 카톡·텔레그램·브라우저 등에서 한 번 탭으로 붙는지, 입력칸이 여러 개인 화면에서 맞는 칸에 들어가는지.
   18. **전체선택·글자 메뉴(1.45.0)**: ☑ 누르면 전체가 선택되고 복사 메뉴가 보이는지(메뉴가 단어 하나 기준으로 남는지), ⋯ 누르면 메뉴가 뜨는지, 카톡·브라우저 등.
   19. **녹화 재생음(1.46.0)**: 유튜브·음악 소리가 녹화에 들어가는지, 소리와 화면 싱크, 마이크 옵션 같이 켰을 때 섞이는지, 10분 이상 녹화, 화면 끄기로 끝냈을 때 파일 정상인지.
+  20. **보안 폴더 스티커(1.47.0)**: 스티커 탭 → 보안 폴더 열림(잠금 풀기) → 피클이 자동으로 눌리는지. 안 되면 접근성이 보안 폴더 창을 못 읽는 것 → 이름 대신 화면 위치 탭 등 다른 방법 필요.
   7. **답변 추천(1.30.0~1.31.0)**: 스레드 답글 화면에서 상대 글만 정확히 읽히는지·접힌 답글 칸이 펼쳐져 입력되는지, 텔레그램/카톡에서 대화가 제대로 읽히는지(특히 텔레그램은 말풍선을 직접 그려서 접근성 글자가 다를 수 있음), 나/상대 구분, 입력창 교체, 답변 품질·속도, 실패 시 토스트 문구.
 
 ### 휴대폰 교체 후 다시 할 일 (2026-11 사용자 폰 교체 예정)
