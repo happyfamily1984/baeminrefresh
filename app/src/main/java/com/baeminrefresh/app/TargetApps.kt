@@ -183,30 +183,72 @@ object TargetApps {
     }
 
     /** 앱 아이콘 (다른 프로필 앱은 💼 표시가 붙은 아이콘). 없으면 null */
-    // 아이콘 캐시(1.47.1): 폴더를 펼칠 때마다 아이콘을 새로 만들면 늦었다(특히 보안 폴더 아이콘은
-    // 앱 목록 전체를 읽고, 다른 프로필 아이콘은 시스템에 여러 번 묻는다). 그림으로 만들어 10분 보관.
+    // 아이콘 캐시: 폴더를 펼칠 때마다 아이콘을 새로 만들면 늦었다(특히 보안 폴더 아이콘은
+    // 앱 목록 전체를 읽고, 다른 프로필·복제본 아이콘은 시스템/다른 앱에 묻는다).
+    // 1.47.2: "가끔 느림" — 10분이 지나면 메인 스레드에서 다시 만들었고, 앱이 다시 켜지면 캐시가 비었다.
+    // 이제 오래된 그림도 바로 쓰고 새로 만들기는 뒤에서 하며, 그림을 파일(cacheDir/icons)에도 남겨
+    // 앱이 다시 켜진 직후에도 바로 읽는다. 메인 스레드에서 새로 만드는 건 처음 한 번뿐.
     private const val ICON_TTL_MS = 10 * 60_000L
     private val iconCache = HashMap<String, Pair<Long, android.graphics.Bitmap>>()
+    private val iconRefreshing = HashSet<String>()
+
+    private fun iconFile(ctx: Context, id: String): java.io.File {
+        val name = java.security.MessageDigest.getInstance("SHA-1").digest(id.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        return java.io.File(java.io.File(ctx.cacheDir, "icons"), "$name.png")
+    }
 
     fun iconOf(ctx: Context, id: String): Drawable? {
         val now = android.os.SystemClock.elapsedRealtime()
-        synchronized(iconCache) { iconCache[id] }?.let { (t, bmp) ->
-            if (now - t < ICON_TTL_MS) return android.graphics.drawable.BitmapDrawable(ctx.resources, bmp)
+        val cached = synchronized(iconCache) { iconCache[id] }
+        if (cached != null) {
+            if (now - cached.first >= ICON_TTL_MS) refreshIconAsync(ctx, id)
+            return android.graphics.drawable.BitmapDrawable(ctx.resources, cached.second)
         }
-        val d = computeIcon(ctx, id) ?: return null
-        val bmp = runCatching { toBitmap(d) }.getOrNull() ?: return d
-        synchronized(iconCache) { iconCache[id] = now to bmp }
+        // 파일에 남겨 둔 그림(앱이 다시 켜진 직후) → 바로 쓰고 뒤에서 새로 만듦
+        val f = iconFile(ctx, id)
+        if (f.exists()) {
+            val bmp = runCatching { android.graphics.BitmapFactory.decodeFile(f.path) }.getOrNull()
+            if (bmp != null) {
+                synchronized(iconCache) { iconCache[id] = 0L to bmp } // 0 = 오래된 것으로 표시
+                refreshIconAsync(ctx, id)
+                return android.graphics.drawable.BitmapDrawable(ctx.resources, bmp)
+            }
+        }
+        val bmp = buildIcon(ctx, id) ?: return computeIcon(ctx, id)
         return android.graphics.drawable.BitmapDrawable(ctx.resources, bmp)
+    }
+
+    /** 아이콘을 새로 만들어 메모리·파일 캐시에 넣는다 (null = 앱 없음) */
+    private fun buildIcon(ctx: Context, id: String): android.graphics.Bitmap? {
+        val d = computeIcon(ctx, id) ?: return null
+        val bmp = runCatching { toBitmap(d) }.getOrNull() ?: return null
+        synchronized(iconCache) { iconCache[id] = android.os.SystemClock.elapsedRealtime() to bmp }
+        runCatching {
+            val f = iconFile(ctx, id)
+            f.parentFile?.mkdirs()
+            val tmp = java.io.File(f.path + ".tmp")
+            tmp.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            tmp.renameTo(f)
+        }
+        return bmp
+    }
+
+    private fun refreshIconAsync(ctx: Context, id: String) {
+        if (!synchronized(iconRefreshing) { iconRefreshing.add(id) }) return
+        val app = ctx.applicationContext
+        Thread {
+            try { runCatching { buildIcon(app, id) } } finally { synchronized(iconRefreshing) { iconRefreshing.remove(id) } }
+        }.apply { isDaemon = true }.start()
     }
 
     /** 폴더 안 버튼 아이콘을 미리 만들어 둔다(백그라운드) — 처음 펼칠 때도 바로 열리게 */
     fun prewarmIcons(ctx: Context, ids: Collection<String>) {
-        if (ids.isEmpty()) return
-        val app = ctx.applicationContext
         val now = android.os.SystemClock.elapsedRealtime()
-        val todo = ids.filter { id -> synchronized(iconCache) { iconCache[id] }?.let { now - it.first >= ICON_TTL_MS / 2 } ?: true }
-        if (todo.isEmpty()) return
-        Thread { for (id in todo) runCatching { iconOf(app, id) } }.apply { isDaemon = true }.start()
+        for (id in ids) {
+            val c = synchronized(iconCache) { iconCache[id] }
+            if (c == null || now - c.first >= ICON_TTL_MS / 2) refreshIconAsync(ctx, id)
+        }
     }
 
     fun clearIconCache() = synchronized(iconCache) { iconCache.clear() }
