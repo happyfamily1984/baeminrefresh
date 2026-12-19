@@ -358,6 +358,9 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
         val wk = if (water) prefs.waterKeys else emptySet()
         fun shown(key: String) = !water || key in wk
         if (!water) for (f in folders) addFolderBubble(f)
+        // 닫힌 폴더 안 스티커 아이콘을 미리 만들어 둬서 펼칠 때 바로 뜨게
+        if (!water) TargetApps.prewarmIcons(this,
+            folders.flatMap { it.members }.filter { it.startsWith("sticker:") }.map { it.removePrefix("sticker:") })
         if (prefs.showMainRestart && shown("main")) addRestartBubble()
         for (a in prefs.getRestartApps()) if (shown("rapp:${a.packageName}")) addRestartAppBubble(a)
         for (s in prefs.getStickers()) if (shown("sticker:${s.packageName}")) addStickerBubble(s)
@@ -2846,19 +2849,22 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
             return abs(bc - fc) >= w * 0.3f
         }
 
-        /** 폴더는 한 번 누르면 펼침/닫기(잠깐 기다려 더블탭인지 확인), 두 번 누르면 앱 추가 창 */
+        /**
+         * 폴더는 한 번 누르면 바로 펼침/닫기, 두 번 누르면 앱 추가 창.
+         * (1.47.1: 예전엔 더블탭인지 0.28초 기다린 뒤 펼쳐서 늦게 느껴졌다 → 바로 펼치고,
+         *  0.28초 안에 또 누르면 펼친 걸 되돌리고 앱 추가 창을 연다)
+         */
         private fun handleFolderTap() {
             val p = pendingTap
             if (p != null) {
                 handler.removeCallbacks(p)
                 pendingTap = null
+                toggleFolder(bubble.folderId) // 첫 탭에서 바꾼 펼침 상태를 되돌림
                 onFolderDoubleTap(bubble.folderId)
                 return
             }
-            val r = Runnable {
-                pendingTap = null
-                onBubbleTapped(bubble)
-            }
+            onBubbleTapped(bubble)
+            val r = Runnable { pendingTap = null }
             pendingTap = r
             handler.postDelayed(r, DOUBLE_TAP_MS)
         }

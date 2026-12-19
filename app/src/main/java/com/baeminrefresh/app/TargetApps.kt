@@ -33,10 +33,13 @@ object TargetApps {
     private fun secureFolderIcon(ctx: Context, id: String): Drawable {
         val name = secureFolderName(id)
         val key = name.replace(" ", "").lowercase()
+        val pm = ctx.packageManager
         val same = runCatching {
-            launchableApps(ctx).firstOrNull { it.label.replace(" ", "").lowercase() == key }
+            pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                .firstOrNull { it.loadLabel(pm).toString().replace(" ", "").lowercase() == key }
+                ?.activityInfo?.packageName
         }.getOrNull()
-        val base = same?.let { runCatching { ctx.packageManager.getApplicationIcon(it.packageName) }.getOrNull() }
+        val base = same?.let { runCatching { pm.getApplicationIcon(it) }.getOrNull() }
             ?: letterIcon(ctx, name)
         return withBadge(ctx, base, "🔒", 0xFF5B8DEF.toInt(), 0xFF2F5BD3.toInt())
     }
@@ -180,7 +183,45 @@ object TargetApps {
     }
 
     /** 앱 아이콘 (다른 프로필 앱은 💼 표시가 붙은 아이콘). 없으면 null */
+    // 아이콘 캐시(1.47.1): 폴더를 펼칠 때마다 아이콘을 새로 만들면 늦었다(특히 보안 폴더 아이콘은
+    // 앱 목록 전체를 읽고, 다른 프로필 아이콘은 시스템에 여러 번 묻는다). 그림으로 만들어 10분 보관.
+    private const val ICON_TTL_MS = 10 * 60_000L
+    private val iconCache = HashMap<String, Pair<Long, android.graphics.Bitmap>>()
+
     fun iconOf(ctx: Context, id: String): Drawable? {
+        val now = android.os.SystemClock.elapsedRealtime()
+        synchronized(iconCache) { iconCache[id] }?.let { (t, bmp) ->
+            if (now - t < ICON_TTL_MS) return android.graphics.drawable.BitmapDrawable(ctx.resources, bmp)
+        }
+        val d = computeIcon(ctx, id) ?: return null
+        val bmp = runCatching { toBitmap(d) }.getOrNull() ?: return d
+        synchronized(iconCache) { iconCache[id] = now to bmp }
+        return android.graphics.drawable.BitmapDrawable(ctx.resources, bmp)
+    }
+
+    /** 폴더 안 버튼 아이콘을 미리 만들어 둔다(백그라운드) — 처음 펼칠 때도 바로 열리게 */
+    fun prewarmIcons(ctx: Context, ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        val app = ctx.applicationContext
+        val now = android.os.SystemClock.elapsedRealtime()
+        val todo = ids.filter { id -> synchronized(iconCache) { iconCache[id] }?.let { now - it.first >= ICON_TTL_MS / 2 } ?: true }
+        if (todo.isEmpty()) return
+        Thread { for (id in todo) runCatching { iconOf(app, id) } }.apply { isDaemon = true }.start()
+    }
+
+    fun clearIconCache() = synchronized(iconCache) { iconCache.clear() }
+
+    private fun toBitmap(d: Drawable): android.graphics.Bitmap {
+        if (d is android.graphics.drawable.BitmapDrawable && d.bitmap != null) return d.bitmap
+        val size = 192
+        val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        d.setBounds(0, 0, size, size)
+        d.draw(c)
+        return bmp
+    }
+
+    private fun computeIcon(ctx: Context, id: String): Drawable? {
         if (isSecureFolder(id)) return secureFolderIcon(ctx, id)
         if (isClone(id)) {
             // 사용자가 복제본에 따로 지정한 이미지가 있으면 그걸, 없으면 원본 앱 아이콘을 쓴다.
