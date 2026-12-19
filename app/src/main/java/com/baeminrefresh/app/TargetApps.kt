@@ -221,7 +221,12 @@ object TargetApps {
 
     /** 아이콘을 새로 만들어 메모리·파일 캐시에 넣는다 (null = 앱 없음) */
     private fun buildIcon(ctx: Context, id: String): android.graphics.Bitmap? {
-        val d = computeIcon(ctx, id) ?: return null
+        val d = computeIcon(ctx, id)
+        if (d == null) { // 앱이 없어짐 → 남겨 둔 그림도 지워 다음에 스티커가 정리되게
+            synchronized(iconCache) { iconCache.remove(id) }
+            runCatching { iconFile(ctx, id).delete() }
+            return null
+        }
         val bmp = runCatching { toBitmap(d) }.getOrNull() ?: return null
         synchronized(iconCache) { iconCache[id] = android.os.SystemClock.elapsedRealtime() to bmp }
         runCatching {
