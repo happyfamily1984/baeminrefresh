@@ -1526,7 +1526,7 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
         val iconDrawable = TargetApps.iconOf(this, pkg)
         if (iconDrawable == null) {
             // 앱이 삭제됨 → 스티커 정리 (다른 프로필이 잠깐 꺼진 경우는 지우지 않고 건너뜀)
-            if (!TargetApps.exists(this, pkg)) prefs.removeSticker(pkg)
+            if (!TargetApps.exists(this, pkg)) peeHandler.post { prefs.removeSticker(pkg) }
             return
         }
         val sizePx = dp(prefs.buttonSizeDp)
@@ -3243,7 +3243,10 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
             return
         }
         if (TargetApps.isOtherProfile(pkg)) { // 멀티 프로필(업무) 앱
-            if (!TargetApps.launch(this, pkg)) toast("이 앱을 실행할 수 없어요 (업무 프로필이 꺼져 있는지 확인해 주세요)")
+            if (!TargetApps.launch(this, pkg)) {
+                if (TargetApps.isProfileLocked(this, pkg)) toast("프로필(보안 폴더·업무)이 잠겨 있어요. 잠금을 푼 뒤 다시 눌러 주세요")
+                else toast("이 앱을 실행할 수 없어요 (업무 프로필이 꺼져 있는지 확인해 주세요)")
+            }
             return
         }
         val intent = packageManager.getLaunchIntentForPackage(pkg)

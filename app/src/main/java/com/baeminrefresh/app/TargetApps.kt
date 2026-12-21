@@ -27,7 +27,7 @@ object TargetApps {
     fun isSecureFolder(id: String): Boolean = id.startsWith("sf:")
     fun secureFolderName(id: String): String = id.removePrefix("sf:")
     fun secureFolderInstalled(ctx: Context): Boolean =
-        runCatching { ctx.packageManager.getLaunchIntentForPackage(SF_PKG) != null }.getOrDefault(false)
+        runCatching { ctx.packageManager.getApplicationInfo(SF_PKG, 0); true }.getOrDefault(false)
 
     /** 보안 폴더 앱 아이콘: 내 프로필에 같은 이름 앱이 있으면 그 아이콘, 없으면 첫 글자 동그라미 + 🔒 배지 */
     private fun secureFolderIcon(ctx: Context, id: String): Drawable {
@@ -160,6 +160,52 @@ object TargetApps {
         return runCatching { ctx.getSystemService(UserManager::class.java).getUserForSerialNumber(serial) }.getOrNull()
     }
 
+    const val UNLOCK_PREFIX = "unlock:"
+
+    /** "업무 피클"·"보안 폴더 피클"처럼 어느 프로필인지 붙인 이름 (시스템이 안 붙여 주면 💼) */
+    private fun profileLabel(ctx: Context, label: String, u: UserHandle): String {
+        val badged = runCatching { ctx.packageManager.getUserBadgedLabel(label, u).toString() }.getOrNull()
+        return if (badged.isNullOrBlank() || badged == label) "$label 💼" else "$badged 💼"
+    }
+
+    /** 프로필 이름(시스템이 붙여 주는 앞말, 없으면 번호) */
+    private fun profileName(ctx: Context, u: UserHandle): String {
+        val b = runCatching { ctx.packageManager.getUserBadgedLabel("", u).toString().trim() }.getOrNull()
+        if (!b.isNullOrBlank()) return b
+        val serial = runCatching { ctx.getSystemService(UserManager::class.java).getSerialNumberForUser(u) }.getOrNull()
+        return "프로필 $serial"
+    }
+
+    /** 일시 중지됐거나(업무 프로필 끔) 잠겨 있으면(재부팅 뒤 보안 폴더 등) true */
+    private fun profileLocked(ctx: Context, u: UserHandle): Boolean {
+        val um = ctx.getSystemService(UserManager::class.java)
+        if (runCatching { um.isQuietModeEnabled(u) }.getOrDefault(false)) return true
+        return !runCatching { um.isUserUnlocked(u) }.getOrDefault(true)
+    }
+
+    fun isProfileLocked(ctx: Context, id: String): Boolean {
+        if (!isOtherProfile(id)) return false
+        val u = userOf(ctx, id) ?: return false
+        return profileLocked(ctx, u)
+    }
+
+    /** 잠긴 프로필 열어 달라고 요청: 일시 중지면 켜기 요청, 아니면 보안 폴더 앱을 열어 잠금 풀기 */
+    fun unlockProfile(ctx: Context, serial: Long): Boolean {
+        val um = ctx.getSystemService(UserManager::class.java)
+        val u = runCatching { um.getUserForSerialNumber(serial) }.getOrNull()
+        if (u != null && android.os.Build.VERSION.SDK_INT >= 28 &&
+            runCatching { um.isQuietModeEnabled(u) }.getOrDefault(false)) {
+            if (runCatching { um.requestQuietModeEnabled(false, u) }.isSuccess) return true
+        }
+        return openSecureFolder(ctx)
+    }
+
+    private fun openSecureFolder(ctx: Context): Boolean {
+        val intent = ctx.packageManager.getLaunchIntentForPackage(SF_PKG) ?: return false
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        return runCatching { ctx.startActivity(intent) }.isSuccess
+    }
+
     /** 내 프로필을 뺀 다른 프로필(업무 프로필 등) 목록 */
     private fun otherProfiles(ctx: Context): List<UserHandle> = runCatching {
         val me = Process.myUserHandle()
@@ -173,10 +219,15 @@ object TargetApps {
         val out = ArrayList<AppEntry>()
         for (u in otherProfiles(ctx)) {
             val serial = runCatching { um.getSerialNumberForUser(u) }.getOrNull() ?: continue
-            val list = runCatching { la.getActivityList(null, u) }.getOrNull() ?: continue
+            val list = runCatching { la.getActivityList(null, u) }.getOrNull().orEmpty()
+            if (list.isEmpty() && profileLocked(ctx, u)) {
+                // 잠긴 프로필(재부팅 직후 보안 폴더 등)은 앱 목록을 안 준다 → 잠금 풀기 항목
+                out += AppEntry("🔓 잠긴 프로필 열기 (${profileName(ctx, u)}) — 잠금을 풀면 앱이 보여요", "$UNLOCK_PREFIX$serial")
+                continue
+            }
             for (a in list) {
                 val pkg = a.componentName.packageName
-                out += AppEntry("${a.label} 💼", "$pkg@$serial")
+                out += AppEntry(profileLabel(ctx, a.label.toString(), u), "$pkg@$serial")
             }
         }
         return out.distinctBy { it.packageName }.sortedBy { it.label }
@@ -215,14 +266,17 @@ object TargetApps {
                 return android.graphics.drawable.BitmapDrawable(ctx.resources, bmp)
             }
         }
-        val bmp = buildIcon(ctx, id) ?: return computeIcon(ctx, id)
+        val bmp = buildIcon(ctx, id)
+            ?: return if (isOtherProfile(id) && exists(ctx, id)) // 잠긴 프로필: 자리표시 아이콘(누르면 잠금 풀기)
+                withBadge(ctx, letterIcon(ctx, "💼"), "🔒", 0xFF5B8DEF.toInt(), 0xFF2F5BD3.toInt()) else null
         return android.graphics.drawable.BitmapDrawable(ctx.resources, bmp)
     }
 
     /** 아이콘을 새로 만들어 메모리·파일 캐시에 넣는다 (null = 앱 없음) */
     private fun buildIcon(ctx: Context, id: String): android.graphics.Bitmap? {
         val d = computeIcon(ctx, id)
-        if (d == null) { // 앱이 없어짐 → 남겨 둔 그림도 지워 다음에 스티커가 정리되게
+        if (d == null) { // 앱이 없어짐 → 남겨 둔 그림도 지워 다음에 스티커가 정리되게 (잠겨서 안 보일 땐 그대로)
+            if (exists(ctx, id)) return null
             synchronized(iconCache) { iconCache.remove(id) }
             runCatching { iconFile(ctx, id).delete() }
             return null
@@ -294,7 +348,7 @@ object TargetApps {
         val a = runCatching {
             ctx.getSystemService(LauncherApps::class.java).getActivityList(pkgOf(id), user).firstOrNull()
         }.getOrNull() ?: return null
-        return "${a.label} 💼"
+        return profileLabel(ctx, a.label.toString(), user)
     }
 
     /** 앱이 아직 있는지 (다른 프로필이 잠깐 꺼져 있으면 있는 것으로 본다 — 스티커를 지우지 않게) */
@@ -303,18 +357,17 @@ object TargetApps {
         // 복제본: 멀티로그인 개인용과 원본 앱이 설치돼 있으면 있는 것으로 본다
         if (isClone(id)) return labelOf(ctx, MLP_PKG) != null && labelOf(ctx, clonePkg(id)) != null
         if (!isOtherProfile(id)) return labelOf(ctx, id) != null
-        val user = userOf(ctx, id) ?: return false
-        val um = ctx.getSystemService(UserManager::class.java)
-        if (runCatching { um.isQuietModeEnabled(user) }.getOrDefault(false)) return true
+        // 1.47.3: 재부팅 뒤 보안 폴더처럼 잠긴 프로필은 앱 목록을 안 줘서 '앱 없음'으로 보고 스티커를 지웠다.
+        // 프로필을 못 찾거나 잠겨 있으면 지우지 않는다(정말 지우려면 길게 누르거나 설정에서 X).
+        val user = userOf(ctx, id) ?: return true
+        if (profileLocked(ctx, user)) return true
         return labelOfId(ctx, id) != null
     }
 
     /** 앱 실행. 다른 프로필 앱은 LauncherApps 로 그 프로필에서 연다. 성공하면 true */
     fun launch(ctx: Context, id: String): Boolean {
         if (isSecureFolder(id)) {
-            val intent = ctx.packageManager.getLaunchIntentForPackage(SF_PKG) ?: return false
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-            if (runCatching { ctx.startActivity(intent) }.isFailure) return false
+            if (!openSecureFolder(ctx)) return false
             RestartAccessibilityService.instance?.openSecureFolderApp(secureFolderName(id))
             return true
         }
@@ -331,7 +384,12 @@ object TargetApps {
         if (android.os.Build.VERSION.SDK_INT >= 28 && runCatching { um.isQuietModeEnabled(user) }.getOrDefault(false)) {
             runCatching { um.requestQuietModeEnabled(false, user) }
         }
-        val a = runCatching { la.getActivityList(pkgOf(id), user).firstOrNull() }.getOrNull() ?: return false
+        val a = runCatching { la.getActivityList(pkgOf(id), user).firstOrNull() }.getOrNull()
+        if (a == null) {
+            // 잠겨 있으면 그 프로필 잠금 풀기부터 (보안 폴더)
+            if (profileLocked(ctx, user)) openSecureFolder(ctx)
+            return false
+        }
         return runCatching { la.startMainActivity(a.componentName, user, null, null) }.isSuccess
     }
 

@@ -26,7 +26,8 @@ class FolderPickerActivity : AppCompatActivity() {
         }
         // 이미 어떤 폴더에 들어 있는 앱은 제외
         val inFolder = folders.flatMap { it.members }.toSet()
-        val apps = TargetApps.launchableAppsAllProfiles(this).filter { "sticker:${it.packageName}" !in inFolder }
+        val apps = TargetApps.launchableAppsAllProfiles(this)
+            .filter { "sticker:${it.packageName}" !in inFolder && !it.packageName.startsWith(TargetApps.UNLOCK_PREFIX) }
         if (apps.isEmpty()) {
             Toast.makeText(this, "추가할 앱이 없어요", Toast.LENGTH_SHORT).show()
             finish()

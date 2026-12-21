@@ -225,7 +225,7 @@ class MainActivity : AppCompatActivity() {
                 val v = super.getView(position, convertView, parent)
                 val tv = v.findViewById<TextView>(android.R.id.text1)
                 tv.text = apps[position].label
-                val icon = if (apps[position].packageName == SF_ADD) null
+                val icon = if (apps[position].packageName == SF_ADD || apps[position].packageName.startsWith(TargetApps.UNLOCK_PREFIX)) null
                     else TargetApps.iconOf(this@MainActivity, apps[position].packageName)
                 icon?.setBounds(0, 0, iconSize, iconSize)
                 tv.setCompoundDrawables(icon, null, null, null)
@@ -237,6 +237,13 @@ class MainActivity : AppCompatActivity() {
             .setTitle("스티커로 만들 앱을 고르세요")
             .setAdapter(adapter) { _, which ->
                 if (apps[which].packageName == SF_ADD) { showSecureFolderAdd(existing); return@setAdapter }
+                if (apps[which].packageName.startsWith(TargetApps.UNLOCK_PREFIX)) {
+                    val serial = apps[which].packageName.removePrefix(TargetApps.UNLOCK_PREFIX).toLongOrNull() ?: return@setAdapter
+                    if (TargetApps.unlockProfile(this, serial))
+                        Toast.makeText(this, "잠금을 푼 뒤 돌아와서 '스티커 추가'를 다시 눌러 주세요", Toast.LENGTH_LONG).show()
+                    else Toast.makeText(this, "프로필을 열지 못했어요. 보안 폴더를 직접 한 번 열어 주세요", Toast.LENGTH_LONG).show()
+                    return@setAdapter
+                }
                 prefs.addSticker(apps[which].packageName)
                 renderStickers()
                 if (!FloatingService.isRunning || !Settings.canDrawOverlays(this)) {
