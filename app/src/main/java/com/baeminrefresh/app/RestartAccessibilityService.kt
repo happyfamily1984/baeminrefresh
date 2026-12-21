@@ -955,17 +955,34 @@ class RestartAccessibilityService : AccessibilityService() {
         val start = android.os.SystemClock.elapsedRealtime()
         var tries = 0
         var sawFolder = false
+        val seenPkgs = LinkedHashSet<String>()
+        var seenTexts = ""
         fun step() {
             if (seq != sfSeq) return
             val elapsed = android.os.SystemClock.elapsedRealtime() - start
             if (elapsed > 25_000L) {
-                if (sawFolder) android.widget.Toast.makeText(this, "보안 폴더에서 '$name' 아이콘을 못 찾았어요. 앱 이름이 화면 글자와 같은지 확인해 주세요", android.widget.Toast.LENGTH_LONG).show()
+                // 못 찾은 이유를 알 수 있게 보이던 창/글자를 같이 보여 준다
+                val msg = if (sawFolder)
+                    "보안 폴더에서 '$name' 아이콘을 못 찾았어요. 보안 폴더 화면에 적힌 이름(예: 피클)과 같아야 해요.\n화면에서 찾은 글자: ${seenTexts.take(160)}"
+                else
+                    "보안 폴더 화면을 읽지 못했어요(삼성이 막는 것일 수 있어요). 보인 창: ${seenPkgs.joinToString(", ").take(160)}"
+                android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show()
                 return
             }
             tries++
-            val roots = runCatching { windows.mapNotNull { it.root } }.getOrDefault(emptyList())
-                .filter { it.packageName?.toString() == TargetApps.SF_PKG }
-            if (roots.isNotEmpty()) sawFolder = true
+            val all = runCatching { windows.mapNotNull { it.root } }.getOrDefault(emptyList())
+            all.forEach { r -> r.packageName?.toString()?.let { if (it != packageName) seenPkgs.add(it) } }
+            // 보안 폴더 창: 패키지가 보안 폴더(knox)이거나, 화면에 '보안 폴더' 제목이 있는 창
+            // (일반 홈 화면의 같은 이름 앱을 누르지 않게 이 창들 안에서만 찾는다)
+            val roots = all.filter { r ->
+                val pkg = r.packageName?.toString().orEmpty()
+                pkg == TargetApps.SF_PKG || "knox" in pkg || "securefolder" in pkg ||
+                    findNode(r) { n -> n.isVisibleToUser && norm(n.text).let { it == "보안폴더" || it == "securefolder" } } != null
+            }
+            if (roots.isNotEmpty()) {
+                sawFolder = true
+                seenTexts = roots.joinToString("|") { collectTexts(it) }
+            }
             var target: AccessibilityNodeInfo? = null
             for (r in roots) {
                 target = findNode(r) { n -> n.isVisibleToUser && (norm(n.text) == key || norm(n.contentDescription) == key) }

@@ -211,7 +211,9 @@ class MainActivity : AppCompatActivity() {
         val existing = prefs.getStickers().map { it.packageName }.toSet()
         val apps = TargetApps.launchableAppsAllProfiles(this).filter { it.packageName !in existing }.toMutableList()
         // 삼성 보안 폴더 앱은 목록에 안 보여서, 이름을 적어 추가한다
-        if (TargetApps.secureFolderInstalled(this)) apps.add(0, AppEntry("🔐 보안 폴더 안의 앱 추가…", SF_ADD))
+        // 보안 폴더 앱은 이 목록에 안 나온다(삼성이 안 보여 줌) → 이름을 적어 추가하는 항목을 맨 위에
+        if (TargetApps.secureFolderInstalled(this) || android.os.Build.MANUFACTURER.equals("samsung", true))
+            apps.add(0, AppEntry("🔐 보안 폴더 안의 앱 추가 (이 목록엔 안 나와요)", SF_ADD))
         if (apps.isEmpty()) {
             Toast.makeText(this, "추가할 앱이 없어요", Toast.LENGTH_SHORT).show()
             return
@@ -264,7 +266,7 @@ class MainActivity : AppCompatActivity() {
         val box = android.widget.FrameLayout(this).apply { setPadding(pad, pad / 2, pad, 0); addView(input) }
         AlertDialog.Builder(this)
             .setTitle("보안 폴더 안의 앱")
-            .setMessage("보안 폴더 화면에 보이는 앱 이름을 그대로 적어 주세요.\n스티커를 누르면 보안 폴더를 열고 그 앱을 대신 눌러 줘요(접근성 필요).")
+            .setMessage("보안 폴더 화면에서 앱 아이콘 아래 적힌 이름을 그대로 적어 주세요 (예: 피클).\n내가 붙인 별명 말고 화면 글자여야 찾을 수 있어요.\n스티커를 누르면 보안 폴더를 열고(잠금 풀기) 그 앱을 대신 눌러 줘요(접근성 필요).")
             .setView(box)
             .setPositiveButton("추가") { _, _ ->
                 val name = input.text.toString().trim()

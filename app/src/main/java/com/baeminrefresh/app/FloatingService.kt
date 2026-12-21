@@ -3233,7 +3233,7 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
 
     private fun launchApp(pkg: String) {
         if (TargetApps.isSecureFolder(pkg)) { // 삼성 보안 폴더 안의 앱
-            if (!TargetApps.launch(this, pkg)) toast("보안 폴더를 열 수 없어요")
+            if (!TargetApps.launch(this, pkg)) longToast("보안 폴더를 열 수 없어요. 보안 폴더 설정에서 '앱스 화면에 아이콘 추가'를 켜 주세요")
             else if (RestartAccessibilityService.instance == null)
                 toast("접근성이 꺼져 있어 보안 폴더만 열었어요. 앱은 직접 눌러 주세요")
             return
