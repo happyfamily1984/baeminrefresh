@@ -125,6 +125,13 @@ class ImageEditActivity : AppCompatActivity() {
                 textSize = 13f
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(barButton("⛶ 전체") { canvasView.resetCropUndoable() })
+            addView(barButton("✂ 적용", accent = true) {
+                when (canvasView.applyCrop()) {
+                    1 -> { selectTool(Tool.RECT); toast("잘랐어요. 이어서 편집하세요") }
+                    0 -> toast("먼저 모서리를 끌어 자를 영역을 정해 주세요")
+                    else -> toast("자르지 못했어요")
+                }
+            })
         }
         root.addView(cropBar)
 
@@ -303,7 +310,7 @@ class ImageEditActivity : AppCompatActivity() {
 }
 
 /** 사진과 그 위에 그린 도형을 보여 주고 손가락으로 그리게 하는 화면 */
-class EditCanvasView(ctx: Context, private val base: Bitmap) : View(ctx) {
+class EditCanvasView(ctx: Context, private var base: Bitmap) : View(ctx) {
 
     private sealed class Shape {
         abstract val color: Int
@@ -316,6 +323,7 @@ class EditCanvasView(ctx: Context, private val base: Bitmap) : View(ctx) {
     private sealed class Undo {
         object AddShape : Undo()
         class Crop(val prev: RectF) : Undo()
+        class Apply(val prevBase: Bitmap, val prevShapes: List<Shape>, val prevCrop: RectF) : Undo()
     }
 
     /** CROP = 자르기만(안쪽을 끌면 틀 이동). 다른 도구라도 모서리·테두리 근처를 누르면 자르기 조절 */
@@ -590,11 +598,30 @@ class EditCanvasView(ctx: Context, private val base: Bitmap) : View(ctx) {
         return out
     }
 
+    /** ✂ 적용: 틀대로 잘라 그 사진으로 이어서 편집 (그린 도형은 사진에 합침, 되돌리기 가능) */
+    fun applyCrop(): Int {
+        if (isFull()) return 0
+        val cut = render() ?: return -1
+        undoStack.add(Undo.Apply(base, ArrayList(shapes), RectF(crop)))
+        base = cut
+        shapes.clear()
+        crop.set(0f, 0f, base.width.toFloat(), base.height.toFloat())
+        layoutImage()
+        invalidate()
+        return 1
+    }
+
     fun undo(): Boolean {
         val u = undoStack.removeLastOrNull() ?: return false
         when (u) {
             is Undo.AddShape -> if (shapes.isNotEmpty()) shapes.removeAt(shapes.size - 1)
             is Undo.Crop -> crop.set(u.prev)
+            is Undo.Apply -> {
+                base = u.prevBase
+                shapes.clear(); shapes.addAll(u.prevShapes)
+                crop.set(u.prevCrop)
+                layoutImage()
+            }
         }
         invalidate()
         return true
