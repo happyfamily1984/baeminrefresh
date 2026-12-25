@@ -34,7 +34,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * 캡쳐한 사진 편집(1.48.0): 자르기, 네모·원·타원·밑줄·직선·펜, 색·굵기 조절, 되돌리기, 저장(새 파일)·공유.
+ * 캡쳐한 사진 편집(1.48.0, 1.48.1 자르기 중심): 자르기 틀이 항상 떠 있어 모서리·변을 끌면 영역 조절,
+ * 보조로 네모·원·타원·밑줄·직선·화살표·펜, 색·굵기 조절, 되돌리기, 저장(자른 새 파일)·공유.
  * 캡쳐 직후 뜨는 '저장했어요 · 눌러서 편집' 안내를 누르면 열린다 (intent.data = 사진 Uri).
  */
 class ImageEditActivity : AppCompatActivity() {
@@ -48,6 +49,16 @@ class ImageEditActivity : AppCompatActivity() {
     private var srcUri: Uri? = null
     private val sp by lazy { getSharedPreferences("image_edit", Context.MODE_PRIVATE) }
 
+    override fun onResume() {
+        super.onResume()
+        FloatingService.instance?.setEditorOpen(true)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        FloatingService.instance?.setEditorOpen(false)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         srcUri = intent.data
@@ -60,9 +71,18 @@ class ImageEditActivity : AppCompatActivity() {
         canvasView = EditCanvasView(this, bmp)
         canvasView.color = sp.getInt("color", COLORS[0])
         canvasView.strokeDp = sp.getInt("width", 4).toFloat()
-        canvasView.onChanged = { updateCropBar() }
-        setContentView(buildUi())
-        selectTool(Tool.values().getOrElse(sp.getInt("tool", Tool.RECT.ordinal)) { Tool.RECT }.let { if (it == Tool.CROP) Tool.RECT else it })
+        val root = buildUi()
+        setContentView(root)
+        // 안드로이드 15 전체 화면(edge-to-edge): 상태바·내비게이션바만큼 안쪽으로
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+            )
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        selectTool(Tool.CROP) // 열면 자르기부터
         updateColorViews()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -94,17 +114,17 @@ class ImageEditActivity : AppCompatActivity() {
 
         root.addView(canvasView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        // 자르기 중일 때만 보이는 줄
+        // 안내 + 자르기 원래대로
         cropBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(8), dp(6), dp(8), dp(2))
-            visibility = View.GONE
-            addView(barButton("취소") { selectTool(lastDrawTool) })
-            addView(barButton("전체") { canvasView.resetCrop() })
-            addView(barButton("✂ 자르기 적용", accent = true) {
-                if (canvasView.applyCrop()) selectTool(lastDrawTool) else toast("자를 영역이 너무 작아요")
-            })
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(6), dp(8), dp(2))
+            addView(TextView(this@ImageEditActivity).apply {
+                text = "모서리·테두리를 끌어 자를 영역을 정해요"
+                setTextColor(0xFFB0BEC5.toInt())
+                textSize = 13f
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(barButton("⛶ 전체") { canvasView.resetCropUndoable() })
         }
         root.addView(cropBar)
 
@@ -182,13 +202,7 @@ class ImageEditActivity : AppCompatActivity() {
         setOnClickListener { onClick() }
     }
 
-    private var lastDrawTool = Tool.RECT
-
     private fun selectTool(t: Tool) {
-        if (t != Tool.CROP) {
-            lastDrawTool = t
-            sp.edit().putInt("tool", t.ordinal).apply()
-        }
         canvasView.tool = t
         for ((tool, v) in toolViews) {
             v.background = GradientDrawable().apply {
@@ -196,13 +210,6 @@ class ImageEditActivity : AppCompatActivity() {
                 setColor(if (tool == t) 0xFF2AC1BC.toInt() else 0xFF2A3034.toInt())
             }
         }
-        updateCropBar()
-    }
-
-    private fun updateCropBar() {
-        val crop = canvasView.tool == Tool.CROP
-        cropBar.visibility = if (crop) View.VISIBLE else View.GONE
-        toolPanel.alpha = if (crop) 0.5f else 1f
     }
 
     private fun updateColorViews() {
@@ -223,7 +230,6 @@ class ImageEditActivity : AppCompatActivity() {
     // ---------------- 뒤로 · 저장 ----------------
 
     private fun onBack() {
-        if (canvasView.tool == Tool.CROP) { selectTool(lastDrawTool); return } // 자르기 중이면 자르기만 취소
         if (!canvasView.hasChanges()) { finish(); return }
         AlertDialog.Builder(this)
             .setMessage("편집한 내용을 저장하지 않고 닫을까요?")
@@ -233,8 +239,7 @@ class ImageEditActivity : AppCompatActivity() {
     }
 
     private fun save(share: Boolean) {
-        if (canvasView.tool == Tool.CROP) { toast("먼저 '자르기 적용' 또는 '취소'를 눌러 주세요"); return }
-        val out = canvasView.render()
+        val out = canvasView.render() ?: run { toast("저장하지 못했어요"); return }
         val png = Prefs(this).mediaQuality == Prefs.QUALITY_HIGH
         val name = "baeminrefresh_edit_" + System.currentTimeMillis() + if (png) ".png" else ".jpg"
         val uri = runCatching {
@@ -278,8 +283,8 @@ class ImageEditActivity : AppCompatActivity() {
     }.getOrNull()
 
     enum class Tool(val label: String) {
-        RECT("▭ 네모"), CIRCLE("◯ 원"), OVAL("⬭ 타원"), UNDERLINE("＿ 밑줄"),
-        LINE("╱ 직선"), ARROW("➜ 화살표"), PEN("✎ 펜"), CROP("✂ 자르기")
+        CROP("✂ 자르기"), RECT("▭ 네모"), CIRCLE("◯ 원"), OVAL("⬭ 타원"), UNDERLINE("＿ 밑줄"),
+        LINE("╱ 직선"), ARROW("➜ 화살표"), PEN("✎ 펜")
     }
 
     companion object {
@@ -298,7 +303,7 @@ class ImageEditActivity : AppCompatActivity() {
 }
 
 /** 사진과 그 위에 그린 도형을 보여 주고 손가락으로 그리게 하는 화면 */
-class EditCanvasView(ctx: Context, private var base: Bitmap) : View(ctx) {
+class EditCanvasView(ctx: Context, private val base: Bitmap) : View(ctx) {
 
     private sealed class Shape {
         abstract val color: Int
@@ -310,19 +315,15 @@ class EditCanvasView(ctx: Context, private var base: Bitmap) : View(ctx) {
 
     private sealed class Undo {
         object AddShape : Undo()
-        class Crop(val prevBase: Bitmap, val prevShapes: List<Shape>) : Undo()
+        class Crop(val prev: RectF) : Undo()
     }
 
-    var tool = ImageEditActivity.Tool.RECT
-        set(v) {
-            field = v
-            if (v == ImageEditActivity.Tool.CROP) resetCrop()
-            invalidate()
-        }
+    /** CROP = 자르기만(안쪽을 끌면 틀 이동). 다른 도구라도 모서리·테두리 근처를 누르면 자르기 조절 */
+    var tool = ImageEditActivity.Tool.CROP
+        set(v) { field = v; invalidate() }
     var color = Color.RED
     /** 굵기(화면 dp 기준). 사진 좌표로는 화면 배율에 맞춰 바꿔 저장한다 */
     var strokeDp = 4f
-    var onChanged: (() -> Unit)? = null
 
     private val shapes = ArrayList<Shape>()
     private val undoStack = ArrayList<Undo>()
@@ -330,7 +331,8 @@ class EditCanvasView(ctx: Context, private var base: Bitmap) : View(ctx) {
     private var draft: Shape? = null
     private var start = PointF()
     private var freePath: Path? = null
-    private val crop = RectF()
+    private val crop = RectF(0f, 0f, base.width.toFloat(), base.height.toFloat())
+    private val cropBefore = RectF()
     private var cropDrag = 0 // 0 없음, 1 이동, 비트로 왼(2) 위(4) 오른(8) 아래(16)
     private var last = PointF()
 
@@ -350,7 +352,7 @@ class EditCanvasView(ctx: Context, private var base: Bitmap) : View(ctx) {
 
     private fun layoutImage() {
         if (width == 0 || height == 0) return
-        val pad = 12 * density
+        val pad = 22 * density // 모서리 손잡이를 잡기 쉽게 여백
         val w = width - pad * 2
         val h = height - pad * 2
         scale = min(w / base.width, h / base.height)
@@ -377,7 +379,7 @@ class EditCanvasView(ctx: Context, private var base: Bitmap) : View(ctx) {
         for (s in shapes) drawShape(c, s)
         draft?.let { drawShape(c, it) }
         c.restore()
-        if (tool == ImageEditActivity.Tool.CROP) drawCrop(c)
+        drawCrop(c)
     }
 
     private fun drawShape(c: Canvas, s: Shape) {
@@ -426,19 +428,66 @@ class EditCanvasView(ctx: Context, private var base: Bitmap) : View(ctx) {
         c.drawRect(img.left, v.bottom, img.right, img.bottom, dimPaint)
         c.drawRect(img.left, v.top, v.left, v.bottom, dimPaint)
         c.drawRect(v.right, v.top, img.right, v.bottom, dimPaint)
-        cropLine.strokeWidth = 2 * density
+        cropLine.strokeWidth = 1.5f * density
         c.drawRect(v, cropLine)
-        val hr = 7 * density
-        for (x in floatArrayOf(v.left, v.right)) for (y in floatArrayOf(v.top, v.bottom)) c.drawCircle(x, y, hr, handlePaint)
+        // 삼등분 안내선(자르기 도구일 때)
+        if (tool == ImageEditActivity.Tool.CROP) {
+            cropLine.strokeWidth = 0.8f * density
+            for (i in 1..2) {
+                val x = v.left + v.width() * i / 3f
+                val y = v.top + v.height() * i / 3f
+                c.drawLine(x, v.top, x, v.bottom, cropLine)
+                c.drawLine(v.left, y, v.right, y, cropLine)
+            }
+        }
+        // 모서리 ㄱ자 손잡이 + 변 가운데 막대
+        handlePaint.strokeWidth = 5 * density
+        handlePaint.style = Paint.Style.STROKE
+        handlePaint.strokeCap = Paint.Cap.SQUARE
+        val L = min(22 * density, min(v.width(), v.height()) / 3f)
+        for ((x, sx) in listOf(v.left to 1f, v.right to -1f)) for ((y, sy) in listOf(v.top to 1f, v.bottom to -1f)) {
+            c.drawLine(x, y, x + L * sx, y, handlePaint)
+            c.drawLine(x, y, x, y + L * sy, handlePaint)
+        }
+        val m = L / 2f
+        val cx = v.centerX()
+        val cy = v.centerY()
+        c.drawLine(cx - m, v.top, cx + m, v.top, handlePaint)
+        c.drawLine(cx - m, v.bottom, cx + m, v.bottom, handlePaint)
+        c.drawLine(v.left, cy - m, v.left, cy + m, handlePaint)
+        c.drawLine(v.right, cy - m, v.right, cy + m, handlePaint)
     }
 
-    fun resetCrop() {
+    private fun isFull() = crop.left <= 0.5f && crop.top <= 0.5f &&
+        crop.right >= base.width - 0.5f && crop.bottom >= base.height - 0.5f
+
+    /** ⛶ 전체: 자르기 틀을 사진 전체로 (되돌리기 가능) */
+    fun resetCropUndoable() {
+        if (isFull()) return
+        undoStack.add(Undo.Crop(RectF(crop)))
         crop.set(0f, 0f, base.width.toFloat(), base.height.toFloat())
         invalidate()
     }
 
+    /** 누른 곳이 자르기 틀의 모서리·테두리 근처인지 (비트: 왼2 위4 오른8 아래16) */
+    private fun cropEdgeAt(x: Float, y: Float): Int {
+        val v = viewRect(crop)
+        val t = 30 * density
+        if (x < v.left - t || x > v.right + t || y < v.top - t || y > v.bottom + t) return 0
+        var m = 0
+        if (abs(x - v.left) < t) m = m or 2 else if (abs(x - v.right) < t) m = m or 8
+        if (abs(y - v.top) < t) m = m or 4 else if (abs(y - v.bottom) < t) m = m or 16
+        return m
+    }
+
+    private var touchMode = 0 // 0 그리기, 1 자르기
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (tool == ImageEditActivity.Tool.CROP) return cropTouch(e)
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+            val edge = cropEdgeAt(e.x, e.y)
+            touchMode = if (edge != 0 || tool == ImageEditActivity.Tool.CROP) 1 else 0
+        }
+        if (touchMode == 1) return cropTouch(e)
         val p = toImg(e.x, e.y)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -463,7 +512,6 @@ class EditCanvasView(ctx: Context, private var base: Bitmap) : View(ctx) {
                 if (d != null && moved) {
                     shapes.add(d)
                     undoStack.add(Undo.AddShape)
-                    onChanged?.invoke()
                 }
                 invalidate()
             }
@@ -492,19 +540,13 @@ class EditCanvasView(ctx: Context, private var base: Bitmap) : View(ctx) {
 
     private fun cropTouch(e: MotionEvent): Boolean {
         val p = toImg(e.x, e.y)
-        val touch = 28 * density / scale
         val minSize = 40 * density / scale
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
-                var m = 0
-                if (abs(p.x - crop.left) < touch) m = m or 2
-                if (abs(p.x - crop.right) < touch) m = m or 8
-                if (abs(p.y - crop.top) < touch) m = m or 4
-                if (abs(p.y - crop.bottom) < touch) m = m or 16
-                // 모서리 근처가 아니고 안쪽이면 이동
-                if (m != 0 && (p.y < crop.top - touch || p.y > crop.bottom + touch || p.x < crop.left - touch || p.x > crop.right + touch)) m = 0
-                cropDrag = if (m != 0) m else if (crop.contains(p.x, p.y)) 1 else 0
+                val m = cropEdgeAt(e.x, e.y)
+                cropDrag = if (m != 0) m else if (crop.contains(p.x, p.y) && !isFull()) 1 else 0
+                cropBefore.set(crop)
                 last = p
             }
             MotionEvent.ACTION_MOVE -> {
@@ -525,47 +567,36 @@ class EditCanvasView(ctx: Context, private var base: Bitmap) : View(ctx) {
                 last = p
                 invalidate()
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> cropDrag = 0
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (cropDrag != 0 && cropBefore != crop) undoStack.add(Undo.Crop(RectF(cropBefore)))
+                cropDrag = 0
+            }
         }
         return true
     }
 
-    /** 그린 도형까지 합친 사진 */
-    fun render(): Bitmap {
-        val out = base.copy(Bitmap.Config.ARGB_8888, true)
+    /** 그린 도형까지 합치고 자르기 틀대로 자른 사진 */
+    fun render(): Bitmap? {
+        val r = android.graphics.Rect(
+            crop.left.toInt().coerceAtLeast(0), crop.top.toInt().coerceAtLeast(0),
+            crop.right.toInt().coerceAtMost(base.width), crop.bottom.toInt().coerceAtMost(base.height)
+        )
+        if (r.width() < 2 || r.height() < 2) return null
+        val out = runCatching { Bitmap.createBitmap(r.width(), r.height(), Bitmap.Config.ARGB_8888) }.getOrNull() ?: return null
         val c = Canvas(out)
+        c.translate(-r.left.toFloat(), -r.top.toFloat())
+        c.drawBitmap(base, 0f, 0f, bmpPaint)
         for (s in shapes) drawShape(c, s)
         return out
-    }
-
-    fun applyCrop(): Boolean {
-        val r = android.graphics.Rect(crop.left.toInt(), crop.top.toInt(), crop.right.toInt(), crop.bottom.toInt())
-        if (r.width() < 8 || r.height() < 8) return false
-        if (r.left == 0 && r.top == 0 && r.right >= base.width && r.bottom >= base.height) return true // 그대로
-        val flat = render()
-        val cut = runCatching { Bitmap.createBitmap(flat, r.left, r.top, r.width(), r.height()) }.getOrNull() ?: return false
-        if (cut !== flat) flat.recycle()
-        undoStack.add(Undo.Crop(base, ArrayList(shapes)))
-        base = if (cut.isMutable) cut else cut.copy(Bitmap.Config.ARGB_8888, true)
-        shapes.clear()
-        layoutImage()
-        invalidate()
-        onChanged?.invoke()
-        return true
     }
 
     fun undo(): Boolean {
         val u = undoStack.removeLastOrNull() ?: return false
         when (u) {
             is Undo.AddShape -> if (shapes.isNotEmpty()) shapes.removeAt(shapes.size - 1)
-            is Undo.Crop -> {
-                base = u.prevBase
-                shapes.clear(); shapes.addAll(u.prevShapes)
-                layoutImage()
-            }
+            is Undo.Crop -> crop.set(u.prev)
         }
         invalidate()
-        onChanged?.invoke()
         return true
     }
 }

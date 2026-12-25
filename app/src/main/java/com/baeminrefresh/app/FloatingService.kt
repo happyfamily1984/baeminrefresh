@@ -1711,6 +1711,9 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
         peeHandler.postDelayed(hideCaptureChip, 4000L)
     }
 
+    /** 캡쳐 편집 화면이 떠 있는 동안 플로팅 버튼이 자르기 손잡이를 가리지 않게 숨긴다 */
+    fun setEditorOpen(open: Boolean) = setBubblesVisible(!open)
+
     private fun setBubblesVisible(visible: Boolean) {
         val v = if (visible) View.VISIBLE else View.INVISIBLE
         for (b in bubbles) b.frame.visibility = v
