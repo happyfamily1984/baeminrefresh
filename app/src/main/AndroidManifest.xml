@@ -66,6 +66,14 @@
             android:theme="@style/Theme.BaeminRefresh.Translucent" />
 
         <activity
+            android:name=".ImageEditActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:screenOrientation="unspecified"
+            android:theme="@style/Theme.BaeminRefresh.Dark" />
+
+        <activity
             android:name=".ScreenRecordActivity"
             android:excludeFromRecents="true"
             android:exported="false"

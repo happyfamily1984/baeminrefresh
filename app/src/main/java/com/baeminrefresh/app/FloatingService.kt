@@ -202,6 +202,7 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
     }
 
     override fun onDestroy() {
+        removeCaptureChip()
         isRunning = false
         KeepAlive.stop()
         if (screenStateOn) runCatching { unregisterReceiver(screenStateReceiver) }
@@ -1657,11 +1658,57 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
                     return@captureScreen
                 }
                 val cropped = cropSystemBars(bmp)
-                val ok = saveScreenshot(cropped)
+                val uri = saveScreenshot(cropped)
                 if (cropped !== bmp) bmp.recycle()
-                toast(if (ok) "화면을 저장했어요 (갤러리 확인)" else "저장하지 못했어요")
+                if (uri != null) showCaptureChip(uri) else toast("저장하지 못했어요")
             }
         }, 160)
+    }
+
+    // ---------------- 캡쳐 후 '눌러서 편집' 안내 (1.48.0) ----------------
+
+    private var captureChip: View? = null
+    private val hideCaptureChip = Runnable { removeCaptureChip() }
+
+    private fun removeCaptureChip() {
+        captureChip?.let { v -> runCatching { wm.removeView(v) } }
+        captureChip = null
+        peeHandler.removeCallbacks(hideCaptureChip)
+    }
+
+    /** 토스트는 누를 수 없어서, 화면 아래에 4초 동안 누를 수 있는 안내를 띄운다. 누르면 편집 화면. */
+    private fun showCaptureChip(uri: android.net.Uri) {
+        removeCaptureChip()
+        val tv = android.widget.TextView(this).apply {
+            text = "화면을 저장했어요 · 눌러서 편집 ✏️"
+            textSize = 15f
+            setTextColor(android.graphics.Color.WHITE)
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(24).toFloat()
+                setColor(0xE6303436.toInt())
+            }
+            setOnClickListener {
+                removeCaptureChip()
+                ImageEditActivity.open(this@FloatingService, uri)
+            }
+        }
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = dp(90)
+        }
+        val added = runCatching { wm.addView(tv, lp) }.isSuccess || runCatching {
+            lp.type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            wm.addView(tv, lp)
+        }.isSuccess
+        if (!added) { toast("화면을 저장했어요 (갤러리 확인)"); return }
+        captureChip = tv
+        peeHandler.postDelayed(hideCaptureChip, 4000L)
     }
 
     private fun setBubblesVisible(visible: Boolean) {
@@ -1692,7 +1739,7 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
      * 저장 화질(Prefs.mediaQuality)에 따라:
      *  고화질 = 원본 크기 PNG / 보통 = 원본 크기 JPEG 90 / 저용량 = 가로 최대 720px JPEG 75 (보통 100KB 안팎)
      */
-    private fun saveScreenshot(src: android.graphics.Bitmap): Boolean {
+    private fun saveScreenshot(src: android.graphics.Bitmap): android.net.Uri? {
         val q = prefs.mediaQuality
         val png = q == Prefs.QUALITY_HIGH
         var bmp = src
@@ -1715,14 +1762,14 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
             val resolver = contentResolver
             val uri = resolver.insert(
                 android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
-            ) ?: return false
+            ) ?: return null
             resolver.openOutputStream(uri)?.use { out ->
                 if (png) bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
                 else bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, if (q == Prefs.QUALITY_MID) 90 else 75, out)
-            } ?: return false
-            true
+            } ?: return null
+            uri
         } catch (e: Exception) {
-            false
+            null
         } finally {
             if (bmp !== src) bmp.recycle()
         }

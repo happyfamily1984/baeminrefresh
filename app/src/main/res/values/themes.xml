@@ -15,4 +15,12 @@
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:backgroundDimEnabled">false</item>
     </style>
+
+    <!-- 캡쳐 편집 화면 -->
+    <style name="Theme.BaeminRefresh.Dark" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/mint</item>
+        <item name="android:statusBarColor">#FF111416</item>
+        <item name="android:navigationBarColor">#FF111416</item>
+        <item name="android:windowBackground">#FF111416</item>
+    </style>
 </resources>
