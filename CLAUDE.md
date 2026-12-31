@@ -1,6 +1,6 @@
 # 배민리프레시 — 새 세션 인수인계
 
-현재 버전: **1.49.0 (versionCode 95)** · 패키지 `com.baeminrefresh.app` · minSdk 26 / targetSdk 35 · Kotlin · View 기반(Compose 아님)
+현재 버전: **1.49.1 (versionCode 96)** · 패키지 `com.baeminrefresh.app` · minSdk 26 / targetSdk 35 · Kotlin · View 기반(Compose 아님)
 
 ## 0. 먼저 읽기 — 사용자와 일하는 방식
 
@@ -115,7 +115,7 @@
 - 1.48.2 캡쳐 편집 **'✂ 적용' 버튼**(사용자 요청): 누르면 틀대로 잘라 그 사진이 새 바탕(`applyCrop`, 그린 도형은 합침, 화면에 크게 다시 맞춤) → 도구가 네모로 바뀌어 이어서 편집. 되돌리기로 자르기 전으로(`Undo.Apply`). 적용 없이 저장해도 틀대로 잘림.
 - 1.48.3 **편집본 해상도**(사용자: 자르면 해상도가 많이 떨어짐 → 자동 개선 요청). 원인: 갤러리 캡쳐는 기본 저용량(가로 720 JPEG 75)이라 그걸 편집·자르면 더 흐림. 고침: ① 캡쳐 때 원본 해상도 PNG를 `cacheDir/edit_src/`에 따로 저장(`saveEditSource`, 백그라운드, 마지막 1장만) → 안내 칩이 그 경로를 `EXTRA_ORIG`로 넘겨 편집은 원본으로 ② 편집본은 화질 설정과 상관없이 JPEG 95(고화질 설정이면 PNG) ③ 저장 때 가로 1080 미만이면 자동으로 최대 2배 부드럽게 키우고 언샤프 마스크(0.6)로 또렷하게(`enhance`/`sharpen`, 백그라운드). 저장 토스트에 크기 표시.
 
-- 1.49.0 실험실 **🍽 매장 찍어 올리기 버튼**(붉은색, `Bubble.textAct`="shop", `Prefs.shopEnabled`, 위치 `diaryPos("shop")`): 탭 → 오늘한일 앱(`com.todaydone.app`, 비공개 저장소 `today-done`, 0.4.0 이상)의 카메라 화면을 `com.todaydone.app.SHOP_CAMERA` 인텐트로 연다. 매장 찾기·글쓰기·스레드 게시는 모두 오늘한일이 하고, 여기서는 버튼만 그린다. 길게=지움(고정 가능). 기기 확인 대기.
+- 1.49.0 실험실 **🍽 매장 찍어 올리기 버튼**(붉은색, `Bubble.textAct`="shop", `Prefs.shopEnabled`, 위치 `diaryPos("shop")`): 탭 → 오늘한일 앱(`com.todaydone.app`, 비공개 저장소 `today-done`, 0.4.0 이상)의 카메라 화면을 `com.todaydone.app.SHOP_CAMERA` 인텐트로 연다. 글 쓰는 칸(사용자가 직접 씀, 오늘한일 0.5.0~)·스레드 게시는 모두 오늘한일이 하고, 여기서는 버튼만 그린다. 길게=지움(고정 가능). 기기 확인 대기.
 
 ## 4. 기기 검증 상태 (중요)
 

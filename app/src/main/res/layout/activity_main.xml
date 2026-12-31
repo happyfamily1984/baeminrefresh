@@ -1333,7 +1333,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:lineSpacingExtra="2dp"
-                            android:text="켜면 플로팅 🍽 버튼이 생겨요. 누르면 카메라가 열리고, 매장을 찍으면 오늘한일 앱이 매장 소개 글을 써서 스레드에 올려요. 오늘한일 앱(0.4.0 이상)이 이 폰에 설치돼 있어야 해요. 다른 버튼처럼 옮기거나 폴더에 넣을 수 있고, 길게 누르면 지워져요."
+                            android:text="켜면 플로팅 🍽 버튼이 생겨요. 누르면 카메라가 열리고, 찍은 뒤 글을 쓰면 오늘한일 앱이 사진과 함께 스레드에 올려요. 오늘한일 앱(0.4.0 이상)이 이 폰에 설치돼 있어야 해요. 다른 버튼처럼 옮기거나 폴더에 넣을 수 있고, 길게 누르면 지워져요."
                             android:textColor="@color/text_sub"
                             android:textSize="13sp" />
                     </LinearLayout>
