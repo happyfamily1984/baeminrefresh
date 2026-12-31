@@ -64,7 +64,7 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
         val volume: Int = 0,
         /** 📋 붙여넣기 버튼 */
         val paste: Boolean = false,
-        /** 글자 버튼: "selectall"(☑ 전체선택) 또는 "textmenu"(⋯ 글자 메뉴 열기) */
+        /** 글자 버튼: "selectall"(☑ 전체선택), "textmenu"(⋯ 글자 메뉴 열기), "shop"(🍽 매장 찍어 올리기) */
         val textAct: String? = null,
     ) {
         /** 펼쳐진 폴더 안에 보이는 중이면 그 폴더 id (끌기 불가, 폴더 옆에 자동 배치) */
@@ -263,7 +263,8 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
             Prefs.KEY_STICKERS -> rebuildStickers()
             Prefs.KEY_RESTART_APPS, Prefs.KEY_FOLDERS, Prefs.KEY_OPT_ENABLED -> buildAll()
             Prefs.KEY_REPLY_ENABLED, Prefs.KEY_SCREENREC_ENABLED, Prefs.KEY_VOLUME_ENABLED,
-            Prefs.KEY_PASTE_ENABLED, Prefs.KEY_SELECTALL_ENABLED, Prefs.KEY_TEXTMENU_ENABLED -> buildAll()
+            Prefs.KEY_PASTE_ENABLED, Prefs.KEY_SELECTALL_ENABLED, Prefs.KEY_TEXTMENU_ENABLED,
+            Prefs.KEY_SHOP_ENABLED -> buildAll()
             Prefs.KEY_DIARY_ENABLED -> {
                 diaryAttach(prefs.diaryEnabled)
                 buildAll()
@@ -382,6 +383,7 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
         if (prefs.pasteButtonEnabled && shown("paste")) addPasteBubble()
         if (prefs.selectAllEnabled && shown("selectall")) addTextActBubble("selectall")
         if (prefs.textMenuEnabled && shown("textmenu")) addTextActBubble("textmenu")
+        if (prefs.shopEnabled && shown("shop")) addTextActBubble("shop")
         if (callBubbleWanted()) addCallBubble()
         layoutExpandedFolders()
         updatePeeState()
@@ -649,10 +651,22 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
     private fun addTextActBubble(act: String) {
         if (bubbles.any { it.textAct == act } || hiddenByFolder(act)) return
         if (act == "selectall") addTextBubble(Bubble(textAct = act), "☑", SELECTALL_COLOR)
+        else if (act == "shop") addTextBubble(Bubble(textAct = act), "🍽", SHOP_COLOR)
         else addTextBubble(Bubble(textAct = act), "⋯", TEXTMENU_COLOR)
     }
 
+    /** 🍽 매장 찍어 올리기: 오늘한일 앱의 카메라 화면을 연다. 글쓰기·스레드 업로드는 오늘한일이 한다 */
+    private fun onShopTapped() {
+        try {
+            startActivity(Intent("com.todaydone.app.SHOP_CAMERA").setPackage(SHOP_PKG).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            val installed = runCatching { packageManager.getPackageInfo(SHOP_PKG, 0) }.isSuccess
+            toast(if (installed) "'오늘한일' 앱을 0.4.0 이상으로 업데이트해 주세요" else "'오늘한일' 앱이 설치되어 있지 않아요")
+        }
+    }
+
     private fun onTextActTapped(act: String) {
+        if (act == "shop") { onShopTapped(); return }
         val service = RestartAccessibilityService.instance
         if (service == null) {
             toast("접근성 설정에서 '배민리프레시'를 켜야 동작해요")
@@ -1220,6 +1234,7 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
         if (prefs.pasteButtonEnabled) add("paste")
         if (prefs.selectAllEnabled) add("selectall")
         if (prefs.textMenuEnabled) add("textmenu")
+        if (prefs.shopEnabled) add("shop")
         if (prefs.volumeButtonsEnabled) {
             add("volup")
             add("voldown")
@@ -1336,6 +1351,7 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
             key == "paste" -> if (prefs.pasteButtonEnabled) addPasteBubble()
             key == "selectall" -> if (prefs.selectAllEnabled) addTextActBubble(key)
             key == "textmenu" -> if (prefs.textMenuEnabled) addTextActBubble(key)
+            key == "shop" -> if (prefs.shopEnabled) addTextActBubble(key)
             key == DiaryLink.KIND_DIARY || key == DiaryLink.KIND_IDEA -> if (prefs.diaryEnabled) addDiaryBubble(key)
             key == "pee" -> addPeeBubble()
         }
@@ -2756,7 +2772,7 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
                     // 처음에는 오른쪽 벽 가운데쯤: 📋 아래에 ☑, 그 아래 ⋯
                     val (w, h) = screenSize()
                     val size = dp(prefs.buttonSizeDp)
-                    val idx = when (key) { "selectall" -> 1; "textmenu" -> 2; else -> 0 }
+                    val idx = when (key) { "selectall" -> 1; "textmenu" -> 2; "shop" -> 3; else -> 0 }
                     (w - size) to ((h * 0.5f).roundToInt() + idx * (size + dp(prefs.buttonGapDp)))
                 } else x to y
             }
@@ -3079,6 +3095,10 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
             b.textAct == "selectall" -> {
                 prefs.selectAllEnabled = false
                 toast("전체선택 버튼을 지웠어요")
+            }
+            b.textAct == "shop" -> {
+                prefs.shopEnabled = false
+                toast("매장 찍기 버튼을 지웠어요")
             }
             b.textAct == "textmenu" -> {
                 prefs.textMenuEnabled = false
@@ -3434,6 +3454,8 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
         private val VOLUME_COLOR = 0xFF4B5BA6.toInt() // 볼륨 버튼: 남색
         private val PASTE_COLOR = 0xFF2E8B57.toInt() // 붙여넣기 버튼: 초록
         private val SELECTALL_COLOR = 0xFF2F7FA8.toInt() // 전체선택 버튼: 파랑
+        private val SHOP_COLOR = 0xFFD9534F.toInt() // 매장 찍어 올리기 버튼: 붉은색
+        private const val SHOP_PKG = "com.todaydone.app" // 오늘한일
         private val TEXTMENU_COLOR = 0xFF7A5C3E.toInt() // 글자 메뉴 버튼: 갈색
         private val REC_COLOR = 0xFF3A3F47.toInt() // 화면 녹화 버튼: 짙은 회색
         private const val LONG_PRESS_MS = 600L

@@ -131,6 +131,7 @@ class MainActivity : AppCompatActivity() {
         setupKeepAlive()
         setupScreenRec()
         setupVolumeButtons()
+        setupShopButton()
         setupPasteButton()
         setupTextButtons()
         setupMediaQuality()
@@ -811,6 +812,7 @@ class MainActivity : AppCompatActivity() {
         if (prefs.pasteButtonEnabled) items += "paste" to "📋 붙여넣기"
         if (prefs.selectAllEnabled) items += "selectall" to "☑ 전체선택"
         if (prefs.textMenuEnabled) items += "textmenu" to "⋯ 글자 메뉴 열기"
+        if (prefs.shopEnabled) items += "shop" to "🍽 매장 찍어 올리기"
         if (prefs.volumeButtonsEnabled) {
             items += "volup" to "🔊 볼륨 +"
             items += "voldown" to "🔉 볼륨 −"
@@ -972,6 +974,22 @@ class MainActivity : AppCompatActivity() {
         }
         bind(R.id.selectall_switch, { prefs.selectAllEnabled }, { prefs.selectAllEnabled = it }, "☑")
         bind(R.id.textmenu_switch, { prefs.textMenuEnabled }, { prefs.textMenuEnabled = it }, "⋯")
+    }
+
+    private fun setupShopButton() {
+        val sw = findViewById<MaterialSwitch>(R.id.shop_switch)
+        sw.isChecked = prefs.shopEnabled
+        sw.setOnCheckedChangeListener { _, checked ->
+            prefs.shopEnabled = checked
+            if (checked) {
+                val msg = when {
+                    runCatching { packageManager.getPackageInfo("com.todaydone.app", 0) }.isFailure -> "'오늘한일' 앱을 먼저 설치해 주세요"
+                    !FloatingService.isRunning -> "위에서 '플로팅 버튼 표시'를 켜면 🍽 버튼이 나타나요"
+                    else -> null
+                }
+                msg?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
+            }
+        }
     }
 
     private fun setupPasteButton() {

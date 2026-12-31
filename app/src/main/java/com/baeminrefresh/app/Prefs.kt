@@ -232,6 +232,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_TEXTMENU_ENABLED, false)
         set(value) = sp.edit().putBoolean(KEY_TEXTMENU_ENABLED, value).apply()
 
+    /** 실험실: 🍽 매장 찍어 올리기 버튼 (오늘한일 앱의 카메라를 연다) */
+    var shopEnabled: Boolean
+        get() = sp.getBoolean(KEY_SHOP_ENABLED, false)
+        set(value) = sp.edit().putBoolean(KEY_SHOP_ENABLED, value).apply()
+
     var volumeButtonsEnabled: Boolean
         get() = sp.getBoolean(KEY_VOLUME_ENABLED, false)
         set(value) = sp.edit().putBoolean(KEY_VOLUME_ENABLED, value).apply()
@@ -484,7 +489,7 @@ class Prefs(context: Context) {
         key == "optimize" -> optPosX to optPosY
         key == "diary" || key == "idea" || key == "reply" || key == "screenrec" ||
             key == "volup" || key == "voldown" || key == "paste" ||
-            key == "selectall" || key == "textmenu" -> diaryPos(key)
+            key == "selectall" || key == "textmenu" || key == "shop" -> diaryPos(key)
         key.startsWith("rapp:") -> getRestartApps().firstOrNull { it.packageName == key.removePrefix("rapp:") }
             ?.let { it.x to it.y } ?: (-1 to -1)
         key.startsWith("sticker:") -> getStickers().firstOrNull { it.packageName == key.removePrefix("sticker:") }
@@ -501,7 +506,7 @@ class Prefs(context: Context) {
             key == "optimize" -> { optPosX = x; optPosY = y }
             key == "diary" || key == "idea" || key == "reply" || key == "screenrec" ||
                 key == "volup" || key == "voldown" || key == "paste" ||
-                key == "selectall" || key == "textmenu" -> setDiaryPos(key, x, y)
+                key == "selectall" || key == "textmenu" || key == "shop" -> setDiaryPos(key, x, y)
             key.startsWith("rapp:") -> updateRestartAppPosition(key.removePrefix("rapp:"), x, y)
             key.startsWith("sticker:") -> updateStickerPosition(key.removePrefix("sticker:"), x, y)
         }
@@ -533,6 +538,7 @@ class Prefs(context: Context) {
         const val KEY_PASTE_ENABLED = "lab_paste_enabled"
         const val KEY_SELECTALL_ENABLED = "lab_selectall_enabled"
         const val KEY_TEXTMENU_ENABLED = "lab_textmenu_enabled"
+        const val KEY_SHOP_ENABLED = "lab_shop_enabled"
         const val QUALITY_HIGH = 0
         const val QUALITY_MID = 1
         const val QUALITY_LOW = 2

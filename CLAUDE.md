@@ -1,6 +1,6 @@
 # 배민리프레시 — 새 세션 인수인계
 
-현재 버전: **1.48.3 (versionCode 94)** · 패키지 `com.baeminrefresh.app` · minSdk 26 / targetSdk 35 · Kotlin · View 기반(Compose 아님)
+현재 버전: **1.49.0 (versionCode 95)** · 패키지 `com.baeminrefresh.app` · minSdk 26 / targetSdk 35 · Kotlin · View 기반(Compose 아님)
 
 ## 0. 먼저 읽기 — 사용자와 일하는 방식
 
@@ -53,7 +53,7 @@
 
 - **스티커 앱 아이디**: 일반 `패키지` · 다른 프로필(업무) `패키지@프로필번호` · **멀티로그인 개인용 복제본 `mlp:<가상사용자번호>:<패키지>`**(1.37.0). 복제본 목록은 `content://com.happyfamily1984.multilogin.personal.clones`(열 pkg/user/title/icon_png), 실행은 그 앱의 `ShortcutLaunchActivity`(extra `pkg`, `user`). 코드는 `TargetApps.isClone/cloneApps/launchClone`.
 - **삼성 보안 폴더 앱 스티커 `sf:<앱 이름>`**(1.47.0): 보안 폴더는 일반 앱에 앱 목록(LauncherApps 프로필)도 실행도 안 열어 준다 → 스티커 고르기 맨 위 '🔐 보안 폴더 안의 앱 추가…'에서 이름을 적어 저장. 탭 = `com.samsung.knox.securefolder` 실행 → 접근성 `openSecureFolderApp(이름)`이 25초 동안 보안 폴더 창에서 글자/설명이 그 이름인 아이콘을 찾아 누름(6번마다 옆 페이지로 넘김). 아이콘 = 내 프로필 같은 이름 앱 아이콘(없으면 첫 글자) + 파란 🔒 배지. `exists`는 항상 true.
-- **버튼 키 체계(폴더용)**: `"main"`(기본 재시작) · `"rapp:<pkg>"` · `"sticker:<pkg>"` · `"capture"` · `"voice"` · `"pee"` · `"optimize"` · `"diary"` · `"idea"`(일기장 쓰기) · `"reply"`(답변 추천) · `"screenrec"`(화면 녹화) · `"volup"` · `"voldown"`(볼륨 버튼) · `"paste"`(붙여넣기) · `"selectall"`(전체선택) · `"textmenu"`(글자 메뉴). 통화 증폭 버튼(`callBoost`)은 통화 중에만 뜨는 임시 버튼이라 폴더 불가. 새 버튼을 추가하면 `Bubble.key`, `validFolderKeys()`, `addBubbleByKey()`, `Prefs.savedPosOfKey/setSavedPosOfKey`, `savedPosOf`, `savePositionAt`, `onBubbleTapped`, `onLongPress`, `applyAppearance`, `buildAll`, 폴더 만들기 목록(`MainActivity.showFolderCreator`)을 모두 손봐야 한다.
+- **버튼 키 체계(폴더용)**: `"main"`(기본 재시작) · `"rapp:<pkg>"` · `"sticker:<pkg>"` · `"capture"` · `"voice"` · `"pee"` · `"optimize"` · `"diary"` · `"idea"`(일기장 쓰기) · `"reply"`(답변 추천) · `"screenrec"`(화면 녹화) · `"volup"` · `"voldown"`(볼륨 버튼) · `"paste"`(붙여넣기) · `"selectall"`(전체선택) · `"textmenu"`(글자 메뉴) · `"shop"`(매장 찍어 올리기). 통화 증폭 버튼(`callBoost`)은 통화 중에만 뜨는 임시 버튼이라 폴더 불가. 새 버튼을 추가하면 `Bubble.key`, `validFolderKeys()`, `addBubbleByKey()`, `Prefs.savedPosOfKey/setSavedPosOfKey`, `savedPosOf`, `savePositionAt`, `onBubbleTapped`, `onLongPress`, `applyAppearance`, `buildAll`, 폴더 만들기 목록(`MainActivity.showFolderCreator`)을 모두 손봐야 한다.
 - **재진입 주의**: prefs 리스너(`onSharedPreferenceChanged`)는 메인 스레드에서 **동기**로 `buildAll()`을 부른다. `buildAll()` 안에서 prefs를 쓰면 중첩 재구성이 일어나므로, 정리 저장은 `peeHandler.post{}`로 미룬다(`refreshFolders` 참고).
 - **폴더**: 닫힌 폴더의 멤버는 `hiddenByFolder(key)`로 각 `addXxxBubble()` 맨 앞에서 건너뜀. 펼치면 멤버 버블을 만들고 `layoutFolder()`가 폴더 바로 아래(공간 없으면 위)에 세로로 세움. 펼친 멤버는 `inFolder>=0`이라 위치 저장 안 함, 위아래로 끌어 순서 변경(`reorderFolderMember`), **폴더와 가로로 화면 폭 30% 넘게 끌어내 놓으면 폴더에서 빠짐**(`takeOutOfFolder`, 1.40.0). 반대로 **폴더 밖 버튼을 끌어 폴더 위(가운데끼리 크기의 60% 안)에 놓으면 그 폴더에 들어감**(`folderUnder`/`putIntoFolder`, 1.41.0; 폴더가 1.25배 커지고 진동). **폴더 밖 버튼끼리 겹쳐 놓으면 새 폴더**(`makeFolderOf`, 1.42.0; 아래 버튼 자리에 생김). 폴더 탭 0.28초 지연 후 더블탭 판정. 길게 0.6초=반응, 1.5초=폴더 풀기(`dissolveFolder`).
 - **오버레이**: 접근성 연결 시 `TYPE_ACCESSIBILITY_OVERLAY`(통화 화면 위에도 보임), 아니면 `TYPE_APPLICATION_OVERLAY`. `refreshOverlayType()`.
@@ -115,6 +115,7 @@
 - 1.48.2 캡쳐 편집 **'✂ 적용' 버튼**(사용자 요청): 누르면 틀대로 잘라 그 사진이 새 바탕(`applyCrop`, 그린 도형은 합침, 화면에 크게 다시 맞춤) → 도구가 네모로 바뀌어 이어서 편집. 되돌리기로 자르기 전으로(`Undo.Apply`). 적용 없이 저장해도 틀대로 잘림.
 - 1.48.3 **편집본 해상도**(사용자: 자르면 해상도가 많이 떨어짐 → 자동 개선 요청). 원인: 갤러리 캡쳐는 기본 저용량(가로 720 JPEG 75)이라 그걸 편집·자르면 더 흐림. 고침: ① 캡쳐 때 원본 해상도 PNG를 `cacheDir/edit_src/`에 따로 저장(`saveEditSource`, 백그라운드, 마지막 1장만) → 안내 칩이 그 경로를 `EXTRA_ORIG`로 넘겨 편집은 원본으로 ② 편집본은 화질 설정과 상관없이 JPEG 95(고화질 설정이면 PNG) ③ 저장 때 가로 1080 미만이면 자동으로 최대 2배 부드럽게 키우고 언샤프 마스크(0.6)로 또렷하게(`enhance`/`sharpen`, 백그라운드). 저장 토스트에 크기 표시.
 
+- 1.49.0 실험실 **🍽 매장 찍어 올리기 버튼**(붉은색, `Bubble.textAct`="shop", `Prefs.shopEnabled`, 위치 `diaryPos("shop")`): 탭 → 오늘한일 앱(`com.todaydone.app`, 비공개 저장소 `today-done`, 0.4.0 이상)의 카메라 화면을 `com.todaydone.app.SHOP_CAMERA` 인텐트로 연다. 매장 찾기·글쓰기·스레드 게시는 모두 오늘한일이 하고, 여기서는 버튼만 그린다. 길게=지움(고정 가능). 기기 확인 대기.
 
 ## 4. 기기 검증 상태 (중요)
 
