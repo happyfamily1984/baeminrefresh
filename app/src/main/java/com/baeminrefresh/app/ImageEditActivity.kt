@@ -62,7 +62,10 @@ class ImageEditActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         srcUri = intent.data
-        val bmp = srcUri?.let { loadBitmap(it) }
+        // 캡쳐 원본 해상도 파일이 있으면 그걸로 편집 (갤러리 저장본은 저용량이라 흐릴 수 있음)
+        val origPath = intent.getStringExtra(EXTRA_ORIG)
+        val bmp = origPath?.let { java.io.File(it) }?.takeIf { it.exists() }?.let { loadBitmap(Uri.fromFile(it)) }
+            ?: srcUri?.let { loadBitmap(it) }
         if (bmp == null) {
             Toast.makeText(this, "사진을 열지 못했어요", Toast.LENGTH_SHORT).show()
             finish()
@@ -246,8 +249,69 @@ class ImageEditActivity : AppCompatActivity() {
     }
 
     private fun save(share: Boolean) {
-        val out = canvasView.render() ?: run { toast("저장하지 못했어요"); return }
+        if (saving) return
+        val rendered = canvasView.render() ?: run { toast("저장하지 못했어요"); return }
+        saving = true
+        toast("선명하게 다듬어 저장하는 중…")
+        Thread {
+            val (out, enhanced) = enhance(rendered)
+            if (out !== rendered) rendered.recycle()
+            runOnUiThread { saving = false; if (!isFinishing) writeOut(out, enhanced, share) else out.recycle() }
+        }.start()
+    }
+
+    private var saving = false
+
+    /**
+     * 해상도 자동 개선: 좁으면(가로 1080 미만) 부드럽게 키운 뒤(최대 2배) 글자 테두리를 살짝 또렷하게(언샤프 마스크).
+     * 없는 정보를 만들 수는 없지만, 작게 자른 캡쳐가 확대해 볼 때 덜 뭉개진다.
+     */
+    private fun enhance(src: Bitmap): Pair<Bitmap, Boolean> = runCatching {
+        if (src.width >= ENHANCE_MIN_WIDTH) return@runCatching src to false
+        val f = min(2f, ENHANCE_MIN_WIDTH.toFloat() / src.width)
+        if (f < 1.15f) return@runCatching src to false
+        val w = (src.width * f).toInt()
+        val h = (src.height * f).toInt()
+        val big = Bitmap.createScaledBitmap(src, w, h, true)
+        sharpen(big, 0.6f)
+        big to true
+    }.getOrDefault(src to false)
+
+    /** 3x3 흐림과의 차이를 더하는 언샤프 마스크 (제자리에서) */
+    private fun sharpen(b: Bitmap, amount: Float) {
+        val w = b.width
+        val h = b.height
+        if (w < 3 || h < 3) return
+        val src = IntArray(w * h)
+        b.getPixels(src, 0, w, 0, 0, w, h)
+        val dst = src.copyOf()
+        for (y in 1 until h - 1) {
+            val row = y * w
+            for (x in 1 until w - 1) {
+                val i = row + x
+                var sr = 0; var sg = 0; var sb = 0
+                for (dy in -w..w step w) for (dx in -1..1) {
+                    val p = src[i + dy + dx]
+                    sr += (p shr 16) and 0xFF; sg += (p shr 8) and 0xFF; sb += p and 0xFF
+                }
+                val p = src[i]
+                val r = (p shr 16) and 0xFF
+                val g = (p shr 8) and 0xFF
+                val bl = p and 0xFF
+                val nr = (r + amount * (r - sr / 9f)).toInt().coerceIn(0, 255)
+                val ng = (g + amount * (g - sg / 9f)).toInt().coerceIn(0, 255)
+                val nb = (bl + amount * (bl - sb / 9f)).toInt().coerceIn(0, 255)
+                dst[i] = (p and 0xFF000000.toInt()) or (nr shl 16) or (ng shl 8) or nb
+            }
+        }
+        b.setPixels(dst, 0, w, 0, 0, w, h)
+    }
+
+    private fun writeOut(out: Bitmap, enhanced: Boolean, share: Boolean) {
+        // 편집본은 화질 설정과 상관없이 선명하게: 고화질 설정이면 PNG, 아니면 JPEG 95
         val png = Prefs(this).mediaQuality == Prefs.QUALITY_HIGH
+        val outW = out.width
+        val outH = out.height
         val name = "baeminrefresh_edit_" + System.currentTimeMillis() + if (png) ".png" else ".jpg"
         val uri = runCatching {
             val values = ContentValues().apply {
@@ -259,7 +323,7 @@ class ImageEditActivity : AppCompatActivity() {
             }
             val u = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return@runCatching null
             contentResolver.openOutputStream(u)?.use { os ->
-                if (png) out.compress(Bitmap.CompressFormat.PNG, 100, os) else out.compress(Bitmap.CompressFormat.JPEG, 90, os)
+                if (png) out.compress(Bitmap.CompressFormat.PNG, 100, os) else out.compress(Bitmap.CompressFormat.JPEG, 95, os)
             } ?: return@runCatching null
             u
         }.getOrNull()
@@ -272,7 +336,7 @@ class ImageEditActivity : AppCompatActivity() {
             runCatching { startActivity(Intent.createChooser(send, "공유")) }
             toast("편집본을 저장하고 공유해요")
         } else {
-            toast("편집본을 저장했어요 (원본은 그대로)")
+            toast(if (enhanced) "편집본을 선명하게 키워 저장했어요 (${outW}×${outH})" else "편집본을 저장했어요 (${outW}×${outH})")
             finish()
         }
     }
@@ -301,8 +365,13 @@ class ImageEditActivity : AppCompatActivity() {
             0xFF1E88E5.toInt(), 0xFF8E24AA.toInt(), 0xFF000000.toInt(), 0xFFFFFFFF.toInt()
         )
 
-        fun open(ctx: Context, uri: Uri) {
+        const val EXTRA_ORIG = "orig_path"
+        /** 자른 결과가 이보다 좁으면 자동으로 키우고 선명하게 (최대 2배) */
+        const val ENHANCE_MIN_WIDTH = 1080
+
+        fun open(ctx: Context, uri: Uri, origPath: String? = null) {
             val i = Intent(ctx, ImageEditActivity::class.java).setData(uri)
+                .putExtra(EXTRA_ORIG, origPath)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             runCatching { ctx.startActivity(i) }
         }

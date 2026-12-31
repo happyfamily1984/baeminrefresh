@@ -1660,7 +1660,13 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
                 val cropped = cropSystemBars(bmp)
                 val uri = saveScreenshot(cropped)
                 if (cropped !== bmp) bmp.recycle()
-                if (uri != null) showCaptureChip(uri) else toast("저장하지 못했어요")
+                if (uri == null) { toast("저장하지 못했어요"); cropped.recycle(); return@captureScreen }
+                // 갤러리 저장본은 화질 설정(기본 저용량)대로 줄어들 수 있으니, 편집용으로 원본 해상도를 따로 보관 (1.48.3)
+                Thread {
+                    val orig = saveEditSource(cropped)
+                    cropped.recycle()
+                    peeHandler.post { showCaptureChip(uri, orig) }
+                }.start()
             }
         }, 160)
     }
@@ -1677,7 +1683,16 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
     }
 
     /** 토스트는 누를 수 없어서, 화면 아래에 4초 동안 누를 수 있는 안내를 띄운다. 누르면 편집 화면. */
-    private fun showCaptureChip(uri: android.net.Uri) {
+    /** 편집용 원본(캡쳐 그대로의 해상도, PNG)을 cacheDir/edit_src 에 저장. 예전 것은 지움 */
+    private fun saveEditSource(bmp: android.graphics.Bitmap): String? = runCatching {
+        val dir = java.io.File(cacheDir, "edit_src").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val f = java.io.File(dir, "cap_" + System.currentTimeMillis() + ".png")
+        java.io.FileOutputStream(f).use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        f.absolutePath
+    }.getOrNull()
+
+    private fun showCaptureChip(uri: android.net.Uri, origPath: String? = null) {
         removeCaptureChip()
         val tv = android.widget.TextView(this).apply {
             text = "화면을 저장했어요 · 눌러서 편집 ✏️"
@@ -1690,7 +1705,7 @@ class FloatingService : Service(), SharedPreferences.OnSharedPreferenceChangeLis
             }
             setOnClickListener {
                 removeCaptureChip()
-                ImageEditActivity.open(this@FloatingService, uri)
+                ImageEditActivity.open(this@FloatingService, uri, origPath)
             }
         }
         val lp = WindowManager.LayoutParams(
